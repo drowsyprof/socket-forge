@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Card images",
+  "description": "Pictures come over HTTP, from the same address as the WebSocket. The messages here are for downloading many card pictures ahead of time.\n\n**`GET /img?key=`** is the picture of a card, a token or a booster pack. With `&crop=1` it is a card's art alone. The key is the `img` of a card or a token, encoded for a URL. For a card that you know only by name and set, make one: `c:Llanowar Elves|M19`. The other side of a two-sided card has the same key with `$alt` at the end. Fields that hold a pack's picture give the whole URL.\n\nThe answer is a JPEG or a PNG. Forge keeps pictures on this computer, and one that isn't there yet is downloaded before the answer, which can take seconds. When there is no picture the answer is `404`: show the card's text instead. That can be because nobody has one, because the download failed, or because downloading card images is turned off in Forge's settings. A picture never changes, so browsers can keep it.\n\n**`GET /portrait?i=`** is one of Forge's player portraits by its number, a PNG of 100 by 100 pixels. `welcome` lists them.\n\n**`GET /backdrop?name=`** is a picture to show behind a game, a JPEG. **`GET /music?name=`** is a piece of music, an MP3, with a name such as `match/match1`. `welcome` lists the names of both in `scenes`.\n\n**Downloading.** `cardImages` says how many pictures are missing, and `downloadCardImages` fetches them. There is one download at a time for the whole server, and it goes on when the client that started it leaves. While it runs, the admin's connections get `cardImages` with its progress, at most about four times a second.",
+  "$defs": {
+    "imageScope": {
+      "type": "object",
+      "description": "Which cards a count or a download is about.",
+      "properties": {
+        "kind": { "enum": ["all", "format", "sets"], "description": "`all`: every printing Forge has. `format`: the printings of cards legal in one format. `sets`: every printing in some sets. `all` when left out." },
+        "format": { "type": "string", "maxLength": 200, "description": "With `format`: the format's name in `formats`." },
+        "sets": { "type": "array", "maxItems": 2000, "items": { "type": "string", "maxLength": 50 }, "description": "With `sets`: the sets' codes in `sets`. At least one." }
+      },
+      "examples": [{ "kind": "all" }, { "kind": "format", "format": "Modern" }, { "kind": "sets", "sets": ["M11", "ZEN"] }]
+    },
+    "imageRun": {
+      "type": "object",
+      "description": "A download of card images.",
+      "properties": {
+        "state": { "enum": ["preparing", "downloading", "done", "cancelled", "failed"], "description": "`preparing`: finding out which pictures are missing. The first time, that can take minutes. `done`: it went through them all, though some may not exist." },
+        "done": { "type": "integer", "description": "How many pictures it has been through." },
+        "total": { "type": "integer", "description": "How many there are to fetch. 0 while `preparing`." },
+        "status": { "type": "string", "description": "Forge's own line about the progress, or why it `failed`, for a person. It can be empty." },
+        "scope": { "$ref": "#/$defs/imageScope", "description": "The cards it is about." }
+      },
+      "required": ["state", "done", "total", "status", "scope"]
+    },
+    "client.cardImages": {
+      "description": "Asks how many cards have a picture on this computer, and what can be downloaded. It looks for the file of every printing, so the answer can take a few seconds. A format or a set Forge doesn't have gets `badMessage`.",
+      "x-role": "admin",
+      "x-answer": "cardImages",
+      "type": "object",
+      "properties": {
+        "type": { "const": "cardImages" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "scope": { "$ref": "#/$defs/imageScope", "description": "The cards to count. Every card when left out." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "cardImages", "ref": 1, "scope": { "kind": "format", "format": "Pauper" } }]
+    },
+    "server.cardImages": {
+      "description": "The answer to `cardImages`, with every field but maybe `run`. While a download runs, the admin's connections also get it with only `scope` and `run`, as progress.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "cardImages" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "scope": { "$ref": "#/$defs/imageScope", "description": "The cards this is about." },
+        "formats": { "type": "array", "items": { "type": "string" }, "description": "The names of the formats to choose from." },
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "description": "Forge's code for the set." },
+              "name": { "type": "string", "description": "Its name." },
+              "kind": { "type": "string", "description": "What kind of set it is: `CORE`, `EXPANSION`, `STARTER`, `REPRINT`, `BOXED_SET`, `COLLECTOR_EDITION`, `DUEL_DECK`, `PROMO`, `ONLINE`, `DRAFT`, `COMMANDER`, `MULTIPLAYER`, `FUNNY`, `OTHER` or `UNKNOWN`." },
+              "year": { "type": ["integer", "null"], "description": "The year it came out, or `null` when Forge doesn't know." }
+            },
+            "required": ["code", "name", "kind", "year"]
+          },
+          "description": "The sets to choose from, newest first. Custom sets aren't among them."
+        },
+        "counts": {
+          "type": "object",
+          "description": "How many pictures there are.",
+          "properties": {
+            "total": { "type": "integer", "description": "The printings in the scope." },
+            "downloaded": { "type": "integer", "description": "Those with a picture on this computer." },
+            "missing": { "type": "integer", "description": "Those without, which a download would fetch." }
+          },
+          "required": ["total", "downloaded", "missing"]
+        },
+        "run": { "$ref": "#/$defs/imageRun", "description": "The download that is running, or the last one. Left out when there has been none since the server started." }
+      },
+      "required": ["type", "scope"],
+      "examples": [
+        {
+          "type": "cardImages",
+          "ref": 1,
+          "scope": { "kind": "format", "format": "Pauper" },
+          "formats": ["Standard", "Pauper"],
+          "sets": [{ "code": "FDN", "name": "Foundations", "kind": "CORE", "year": 2024 }],
+          "counts": { "total": 31205, "downloaded": 2210, "missing": 28995 }
+        },
+        {
+          "type": "cardImages",
+          "scope": { "kind": "format", "format": "Pauper" },
+          "run": {
+            "state": "downloading",
+            "done": 120,
+            "total": 28995,
+            "status": "120/28995 - 01:32:10 remaining.",
+            "scope": { "kind": "format", "format": "Pauper" }
+          }
+        }
+      ]
+    },
+    "client.downloadCardImages": {
+      "description": "Starts downloading the pictures that are missing, one at a time. Its progress follows as `cardImages`, to each of the admin's connections. While another download runs it gets the error `busy`, and a format or a set Forge doesn't have gets `badMessage`.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "downloadCardImages" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "scope": { "$ref": "#/$defs/imageScope", "description": "The cards to get pictures of. Every card when left out." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "downloadCardImages", "ref": 2, "scope": { "kind": "sets", "sets": ["FDN"] } }]
+    },
+    "client.cancelCardImages": {
+      "description": "Stops the download after the picture it is on. The admin's connections get `cardImages` with the state `cancelled`, maybe twice. When nothing is downloading, nothing happens.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "cancelCardImages" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "cancelCardImages", "ref": 3 }]
+    }
+  }
+}

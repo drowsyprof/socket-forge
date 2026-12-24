@@ -1,0 +1,674 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Playing",
+  "description": "Forge runs the game and decides every rule. A client shows a seat what the server sends and sends back what the person does, as if they clicked in Forge itself.\n\n- `state` is the whole board as the seat may see it, sent again after each change, at most every 60 ms.\n- `prompt` is what Forge is asking the seat now: a message and two buttons. Most of the game goes through it. The person answers with a button, or by clicking what `selection` lists in the state.\n- `ask` is a question with options of its own, answered with `answer`.\n- `act` is a button or a click.\n\n**Prompt first, then state.** A state's `promptSeq` is the `seq` of the newest prompt it was made after. A client that passes by itself waits for a state at least as new as the prompt, or it would decide by the last step's cards.\n\n**Late presses.** `ok`, `cancel` and `passUntilEndOfTurn` name the `decision` they answer. One for an earlier decision is dropped, so a press that arrives late can't land on the next question.\n\n**Your own checks.** Forge relies on its own dialogs for some rules. For an `assign` question the client has to check the split itself, as the question's `rules` say.",
+  "$defs": {
+    "card": {
+      "type": "object",
+      "description": "A card in a game.",
+      "properties": {
+        "id": {"type": "integer", "description": "The card's id in the game. It stays the same while the card is in public zones."},
+        "hidden": {"type": "boolean", "description": "You may not see this card. It then has only where and whose it is."},
+        "tapped": {"type": "boolean"},
+        "controller": {"type": "integer", "description": "A player's id."},
+        "owner": {"type": "integer", "description": "A player's id."},
+        "zone": {"type": "string", "description": "Where it is: `Battlefield`, `Hand` and so on."},
+        "attachedTo": {"type": "integer", "description": "The id of the card it is attached to."},
+        "exiledFor": {
+          "type": "string",
+          "description": "Why an exiled card waits to come back or be played: `suspend`, `adventure`, `foretold`, `plotted`, `warp` or `playable`. A card exiled for good has none."
+        },
+        "piece": {
+          "type": "string",
+          "description": "In the command zone, what it is: `commander`, `plane`, `phenomenon`, `scheme`, `ongoingScheme`, `avatar`, `planarDie`, `dungeon`, `emblem`, `effect`, `rules` (a card with an extension's rules) or `card`."
+        },
+        "name": {"type": "string", "description": "The name Forge shows: a printing's flavor name, where it has one."},
+        "oracleName": {"type": "string", "description": "The card's real name, when `name` is a flavor name."},
+        "cost": {"type": "string", "description": "The mana cost, such as `{2}{G}`. Empty without one."},
+        "type": {"type": "string", "description": "The type line."},
+        "text": {"type": "string", "description": "The rules text."},
+        "set": {"type": "string", "description": "The printing's set code."},
+        "rarity": {"type": "string", "description": "The printing's rarity: `Common`, `Uncommon`, `Rare`, `MythicRare`, `Special` or `BasicLand`."},
+        "img": {
+          "type": "string",
+          "description": "The key of its picture, for `/img?key=`. Add `&crop=1` for the art alone. Forge's placeholders for face-down cards (`t:morph` and such) have no picture there."
+        },
+        "artOnly": {"type": "boolean", "description": "The card's only picture is its art, with `&crop=1`: show its name, type and text yourself. Left out when it isn't so."},
+        "power": {"type": "integer", "description": "For a creature."},
+        "toughness": {"type": "integer", "description": "For a creature."},
+        "basePower": {"type": "integer", "description": "The printed power."},
+        "baseToughness": {"type": "integer", "description": "The printed toughness."},
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "reminder": {"type": "string", "description": "Forge's reminder text, when it has any."}},
+            "required": ["name"]
+          },
+          "description": "The keywords it has now."
+        },
+        "damage": {"type": "integer", "description": "The damage on it."},
+        "sick": {"type": "boolean", "description": "Summoning sick."},
+        "counters": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "Counters on it, by name."},
+        "token": {"const": true},
+        "faceDown": {"const": true, "description": "It is face down, and its other fields are those of its face-down side."},
+        "face": {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string", "description": "The name Forge shows: a printing's flavor name, where it has one."},
+            "oracleName": {"type": "string", "description": "The card's real name, when `name` is a flavor name."},
+            "cost": {"type": "string", "description": "The mana cost, such as `{2}{G}`. Empty without one."},
+            "type": {"type": "string", "description": "The type line."},
+            "text": {"type": "string", "description": "The rules text."},
+            "set": {"type": "string", "description": "The printing's set code."},
+            "rarity": {"type": "string", "description": "The printing's rarity: `Common`, `Uncommon`, `Rare`, `MythicRare`, `Special` or `BasicLand`."},
+            "img": {
+              "type": "string",
+              "description": "The key of its picture, for `/img?key=`. Add `&crop=1` for the art alone. Forge's placeholders for face-down cards (`t:morph` and such) have no picture there."
+            },
+            "artOnly": {"type": "boolean", "description": "The card's only picture is its art, with `&crop=1`: show its name, type and text yourself. Left out when it isn't so."},
+            "power": {"type": "integer", "description": "For a creature."},
+            "toughness": {"type": "integer", "description": "For a creature."},
+            "basePower": {"type": "integer", "description": "The printed power."},
+            "baseToughness": {"type": "integer", "description": "The printed toughness."},
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "reminder": {"type": "string", "description": "Forge's reminder text, when it has any."}},
+                "required": ["name"]
+              },
+              "description": "The keywords it has now."
+            }
+          },
+          "description": "For a face-down card you may look at: the side it hides."
+        }
+      },
+      "required": ["id", "hidden", "tapped"]
+    },
+    "mana": {
+      "type": "object",
+      "additionalProperties": {"type": "integer"},
+      "description": "An amount of each type of mana, by `W`, `U`, `B`, `R`, `G` and `C` for colorless. Types with none are left out."
+    },
+    "boardPlayer": {
+      "type": "object",
+      "description": "A player in a game.",
+      "properties": {
+        "id": {"type": "integer", "description": "The player's id in the game. It isn't the id a `player` has on the server."},
+        "name": {"type": "string"},
+        "ai": {"type": "boolean", "description": "Whether Forge's AI plays it."},
+        "life": {"type": "integer"},
+        "avatar": {"type": ["string", "null"], "description": "The address of their picture."},
+        "pixelArt": {"const": true, "description": "The picture is pixel art: scale it without smoothing."},
+        "maxHand": {"type": "integer", "description": "The maximum hand size. Left out when there is none."},
+        "priority": {"type": "boolean", "description": "Whether Forge waits on them to act or pass."},
+        "lost": {"type": "boolean"},
+        "counters": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "Counters on the player, such as `Poison`, by name. Left out without any."},
+        "counts": {
+          "type": "object",
+          "additionalProperties": {"type": "integer"},
+          "description": "How many cards are in each zone: `Hand`, `Library`, `Battlefield`, `Graveyard`, `Exile`, `Command`, and `SchemeDeck` and `PlanarDeck` where they have one."
+        },
+        "zones": {
+          "type": "object",
+          "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/card"}},
+          "description": "The cards in each zone. `Library` has its top card when you may see it, and is empty otherwise."
+        },
+        "mana": {"$ref": "#/$defs/mana"},
+        "opponents": {"type": "array", "items": {"type": "integer"}, "description": "The ids of their opponents. Everyone else is a teammate."},
+        "waiting": {
+          "type": "object",
+          "description": "What a person is deciding now. It never tells what they are choosing from.",
+          "properties": {
+            "for": {
+              "type": "string",
+              "description": "The kind of decision: `priority`, `mulligan`, `pay`, `targets`, `attack`, `block`, `choose`, `confirm`, `order`, `assign`, `scry`, `surveil`, `look` or `decide`."
+            },
+            "ms": {"type": "integer", "description": "How long it had taken when this was sent."},
+            "left": {"type": "integer", "description": "The milliseconds left when this was sent, in a game with `timers`."}
+          },
+          "required": ["for", "ms"]
+        },
+        "archenemy": {"const": true, "description": "They are the archenemy."},
+        "commanders": {"type": "array", "items": {"type": "integer"}, "description": "The card ids of their commanders."},
+        "commanderCasts": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "How often each commander was cast, by card id."},
+        "commanderDamage": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "The commander damage they have taken, by the commander's card id."}
+      },
+      "required": ["id", "name", "ai", "life", "priority", "lost", "counts", "zones", "mana", "opponents"]
+    },
+    "stackItem": {
+      "type": "object",
+      "description": "A spell or ability on the stack.",
+      "properties": {
+        "id": {"type": "integer"},
+        "text": {"type": "string"},
+        "kind": {"enum": ["spell", "activated", "triggered"]},
+        "controller": {"type": "integer", "description": "A player's id."},
+        "source": {"$ref": "#/$defs/card"},
+        "targets": {"type": "array", "items": {"type": "string"}, "description": "`card:41` or `player:2`."},
+        "yieldKey": {"type": "string", "description": "For an ability: its key for `autoYield`."},
+        "autoYield": {"const": true, "description": "You always pass on this ability."}
+      },
+      "required": ["id", "text", "kind", "targets"]
+    },
+    "selection": {
+      "type": "object",
+      "description": "What your current prompt takes.",
+      "properties": {
+        "targets": {"type": "array", "items": {"type": "string"}, "description": "Everything a click would choose: `card:57` or `player:2`."},
+        "chosen": {"type": "array", "items": {"type": "string"}, "description": "What is chosen already. While blocking, the attacker that is being blocked."},
+        "actionable": {
+          "type": "array",
+          "items": {"type": "integer"},
+          "description": "The cards you can do something with now: spells to cast, lands to play, abilities to use. While paying, the cards that can pay."
+        },
+        "min": {"type": "integer"},
+        "max": {"type": "integer"},
+        "mana": {"type": "array", "items": {"type": "integer"}, "description": "With priority: the cards you can tap for mana now, which `actionable` leaves out."},
+        "undo": {"const": true, "description": "With priority: Forge would undo your last action."}
+      },
+      "required": ["targets", "chosen", "actionable"]
+    },
+    "board": {
+      "type": "object",
+      "description": "A game's board, as one seat may see it.",
+      "properties": {
+        "turn": {"type": "integer"},
+        "phase": {
+          "enum": [
+            "UNTAP",
+            "UPKEEP",
+            "DRAW",
+            "MAIN1",
+            "COMBAT_BEGIN",
+            "COMBAT_DECLARE_ATTACKERS",
+            "COMBAT_DECLARE_BLOCKERS",
+            "COMBAT_FIRST_STRIKE_DAMAGE",
+            "COMBAT_DAMAGE",
+            "COMBAT_END",
+            "MAIN2",
+            "END_OF_TURN",
+            "CLEANUP",
+            null
+          ],
+          "description": "The step. Null before the first."
+        },
+        "activePlayer": {"type": ["integer", "null"], "description": "Whose turn it is."},
+        "activeTeam": {
+          "type": "array",
+          "items": {"type": "integer"},
+          "description": "Everyone whose turn it is: more than one when a team shares its turns. Count stops and your own turn by this."
+        },
+        "gameOver": {"type": "boolean"},
+        "mulligan": {"type": "boolean", "description": "Players are still deciding on their opening hands."},
+        "background": {"type": "string", "description": "In Adventure: the address of the fight's backdrop."},
+        "variants": {"type": "array", "items": {"type": "string"}, "description": "The game's variants."},
+        "puzzle": {"$ref": "puzzles.json#/$defs/puzzle"},
+        "players": {"type": "array", "items": {"$ref": "#/$defs/boardPlayer"}, "description": "The players, in turn order."},
+        "stack": {"type": "array", "items": {"$ref": "#/$defs/stackItem"}, "description": "What waits to resolve. The first is on top."},
+        "combat": {
+          "type": "object",
+          "description": "The combat, while there is one.",
+          "properties": {
+            "attackers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "card": {"type": "integer"},
+                  "defender": {"type": "string", "description": "What it attacks: `player:2` or `card:41`."},
+                  "blockers": {"type": "array", "items": {"type": "integer"}, "description": "The cards that block it. While blockers are declared, those chosen so far."}
+                },
+                "required": ["card", "blockers"]
+              }
+            }
+          },
+          "required": ["attackers"]
+        },
+        "selection": {"$ref": "#/$defs/selection"},
+        "log": {"type": "array", "items": {"type": "string"}, "description": "The newest 80 lines of Forge's game log, oldest first."},
+        "logLength": {"type": "integer", "description": "Only in `boards`: how many lines the whole log has by then."}
+      },
+      "required": ["turn", "phase", "activePlayer", "activeTeam", "gameOver", "mulligan", "players", "stack", "combat"]
+    },
+    "option": {
+      "type": "object",
+      "description": "A choice in a question.",
+      "properties": {
+        "i": {"type": "integer", "description": "The option's index, which an answer names."},
+        "label": {"type": ["string", "null"], "description": "The option for a person."},
+        "ref": {"type": "string", "description": "What it is on the board: `card:57` or `player:2`."},
+        "card": {
+          "oneOf": [{"$ref": "#/$defs/card"}, {"$ref": "decks.json#/$defs/cardInfo"}],
+          "description": "The card it is. Draw it from here: a card from a library or a hidden hand is nowhere on the board. In a question before a game it is a card as Decks describes it."
+        },
+        "ability": {
+          "type": "object",
+          "description": "The ability it is, to draw as on the stack.",
+          "properties": {"text": {"type": "string"}, "spell": {"type": "boolean", "description": "Whether it is a spell's own ability."}, "source": {"$ref": "#/$defs/card"}},
+          "required": ["text", "spell"]
+        },
+        "lethal": {"type": "integer", "description": "For combat damage: how much is lethal to it."},
+        "max": {"type": "integer", "description": "For an amount to divide: the most it can get."}
+      },
+      "required": ["i"]
+    },
+    "server.state": {
+      "description": "The whole state of the seat's game.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "state"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"$ref": "games.json#/$defs/game"},
+        "me": {"type": ["integer", "null"], "description": "The id of the seat's player in the game: for a watcher, the one they watch. Null without one."},
+        "promptSeq": {"type": "integer", "description": "The `seq` of the newest prompt this is as new as."},
+        "paying": {"$ref": "#/$defs/mana", "description": "The mana put towards the cost being paid, which is spent only when the payment is done."},
+        "board": {"$ref": "#/$defs/board"},
+        "yield": {
+          "type": ["object", "null"],
+          "description": "How the seat passes priority by itself, or null: until the end of the turn, until the stack is empty, or until a step of a player's turn.",
+          "properties": {
+            "until": {"enum": ["turn", "stack", "step"]},
+            "player": {"type": "integer", "description": "For `step`: whose turn."},
+            "phase": {"type": "string", "description": "For `step`: the step."}
+          },
+          "required": ["until"]
+        },
+        "autoYields": {"type": "array", "items": {"type": "string"}, "description": "The `yieldKey`s of abilities the seat always passes on."},
+        "manaLost": {"const": true, "description": "Passing now would lose the mana in the pool."}
+      },
+      "required": ["type", "game", "me", "promptSeq", "paying", "board"],
+      "examples": [
+        {
+          "type": "state",
+          "game": "20261125-143012-0003",
+          "me": 1,
+          "promptSeq": 41,
+          "paying": {},
+          "yield": null,
+          "autoYields": [],
+          "board": {
+            "turn": 9,
+            "phase": "MAIN1",
+            "activePlayer": 1,
+            "activeTeam": [1],
+            "gameOver": false,
+            "mulligan": false,
+            "players": [
+              {
+                "id": 1,
+                "name": "Ann",
+                "ai": false,
+                "life": 17,
+                "maxHand": 7,
+                "priority": true,
+                "lost": false,
+                "counts": {"Hand": 1, "Library": 40},
+                "zones": {
+                  "Hand": [],
+                  "Battlefield": [
+                    {
+                      "id": 41,
+                      "hidden": false,
+                      "tapped": false,
+                      "controller": 1,
+                      "owner": 1,
+                      "zone": "Battlefield",
+                      "name": "Tuskguard Captain",
+                      "cost": "{2}{G}",
+                      "type": "Creature - Human Warrior",
+                      "text": "",
+                      "set": "KTK",
+                      "rarity": "Uncommon",
+                      "img": "c:Tuskguard Captain|KTK|1",
+                      "power": 2,
+                      "toughness": 5,
+                      "basePower": 2,
+                      "baseToughness": 5,
+                      "damage": 0,
+                      "sick": false
+                    }
+                  ]
+                },
+                "mana": {"G": 2},
+                "opponents": [2]
+              }
+            ],
+            "stack": [],
+            "combat": {"attackers": []},
+            "selection": {"targets": [], "chosen": [], "actionable": [41]},
+            "log": ["Ann cast Tuskguard Captain."]
+          }
+        }
+      ]
+    },
+    "server.prompt": {
+      "description": "What Forge asks the seat now.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "prompt"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"$ref": "games.json#/$defs/game"},
+        "input": {
+          "type": ["string", "null"],
+          "description": "Which of Forge's inputs it is, to change the layout by. `InputPassPriority`: you have priority. `InputConfirmMulligan` and `InputLondonMulligan`: keep or mulligan, then choose cards for the bottom. `InputPayMana` and `InputPayManaOfCostPayment`: pay a cost. `InputSelectTargets`: choose targets. `InputAttack`: declare attackers. `InputBlock`: click an attacker, then what blocks it. `InputSelectCardsFromList` and `InputSelectEntitiesFromList`: choose on the board. `InputConfirm`: yes or no. Anything else, or null: wait."
+        },
+        "seq": {"type": "integer", "description": "Goes up with every prompt."},
+        "decision": {"type": "integer", "description": "Goes up with every decision. Several prompts can be about one."},
+        "message": {"type": ["string", "null"], "description": "Forge's text."},
+        "card": {"$ref": "#/$defs/card"},
+        "ok": {"type": ["string", "null"], "description": "The first button's label."},
+        "okEnabled": {"type": "boolean", "description": "Whether it can be pressed."},
+        "cancel": {"type": ["string", "null"], "description": "The second button's label."},
+        "cancelEnabled": {"type": "boolean", "description": "Whether it can be pressed."},
+        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}, "description": "On a yes-or-no prompt: the cards it is about, where the text doesn't name them."},
+        "mulligan": {
+          "type": "object",
+          "description": "On the keep-or-mulligan prompt: what keeping now gives.",
+          "properties": {
+            "keep": {"type": "integer", "description": "How many cards you keep."},
+            "bottom": {"type": "integer", "description": "How many of the hand then go to the bottom."}
+          },
+          "required": ["keep", "bottom"]
+        }
+      },
+      "required": ["type", "game", "input", "seq", "decision"],
+      "examples": [
+        {
+          "type": "prompt",
+          "game": "20261125-143012-0003",
+          "input": "InputPayMana",
+          "seq": 41,
+          "decision": 17,
+          "message": "Pay Mana Cost: {2}{G}",
+          "ok": "Auto",
+          "okEnabled": false,
+          "cancel": "Cancel",
+          "cancelEnabled": true
+        }
+      ]
+    },
+    "server.ask": {
+      "description": "A question. Forge waits until someone on the seat answers it. What the answer's `value` has to be depends on `kind`:\n\n| `kind` | `value` |\n| --- | --- |\n| `choose` | The chosen options' indexes, from `min` to `max` of them. |\n| `confirm` | A list with one index. 0 is yes. |\n| `option` | A list with one index. |\n| `order` | Every option's index in the new order, top first. |\n| `assign` | An amount for each option, together `amount`. Or `\"skip\"`, with `maySkip`. |\n| `input` | The text, one of the options' labels when there are options, or null to cancel. |\n| `reveal` | An empty list, once the person has looked. |\n| `sideboard` | For each of `cards`, how many go in the main deck. |\n\n`\"default\"` answers any question as Forge would, for a client with a time limit. An answer of the wrong shape gets the question again with a new `id` and an `error`. After three, Forge's own answer is taken.\n\n**Combat damage** (`assign`, with `rules.combat`). Unless `free`: with `ordered`, each option needs `lethal` before the next gets any. With `defender`, the last option is what is attacked, and gets damage only once every blocker has `lethal`.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "ask"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"type": "string", "description": "The game it is about. Left out for a question before a game."},
+        "id": {"type": "integer", "description": "The question's id, for the answer. Below 0 for a question before a game."},
+        "kind": {"enum": ["choose", "confirm", "option", "order", "assign", "input", "reveal", "sideboard"], "description": "The kind of answer it takes."},
+        "message": {"type": ["string", "null"], "description": "The question, for a person."},
+        "min": {"type": "integer", "description": "The fewest options to choose."},
+        "max": {"type": "integer", "description": "The most options to choose."},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/option"}, "description": "What to choose from."},
+        "purpose": {
+          "type": "string",
+          "description": "What it is for, where a client may want to draw it differently: `surveil` (choose what goes to the graveyard), `scry` (what goes to the bottom), `libraryTop` (order what goes on top, the first on top) or `x` (a spell's X)."
+        },
+        "card": {"$ref": "#/$defs/card", "description": "The card it is about."},
+        "source": {"$ref": "#/$defs/card", "description": "The card that deals the damage or does the dividing."},
+        "revealed": {"type": "array", "items": {"$ref": "#/$defs/card"}, "description": "Cards shown along with it."},
+        "amount": {"type": "integer", "description": "For `assign`: how much to assign."},
+        "maySkip": {"const": true, "description": "For `assign`: `\"skip\"` comes back to it after the other attackers."},
+        "rules": {
+          "type": "object",
+          "description": "For `assign`: the rules the client has to check.",
+          "properties": {
+            "combat": {"const": true},
+            "defender": {"type": "boolean"},
+            "ordered": {"type": "boolean"},
+            "free": {"type": "boolean"},
+            "atLeastOne": {"type": "boolean", "description": "Every option gets at least 1."}
+          }
+        },
+        "initial": {"type": ["string", "null"], "description": "For `input`: the text to start with."},
+        "numeric": {"type": "boolean", "description": "For `input`: the text has to be a whole number."},
+        "numbers": {
+          "type": "object",
+          "description": "For a choice of number: the answer can also be `{ \"number\": 12 }`, any whole number between these.",
+          "properties": {"min": {"type": "integer"}, "max": {"type": "integer"}},
+          "required": ["min", "max"]
+        },
+        "affordable": {"type": "integer", "description": "For a choice of mana to pay: the most the seat can pay now, as Forge's AI reckons it."},
+        "useful": {"type": "integer", "description": "Beside `affordable`: the most that would do anything."},
+        "byPlayer": {"const": true, "description": "For `x`: the person is casting the spell themself. An empty answer takes the cast back."},
+        "cards": {
+          "type": "array",
+          "items": {"$ref": "decks.json#/$defs/cardInfo"},
+          "description": "For `sideboard`: the main deck and sideboard together, with `count`, how many there are, and `main`, how many were in the main deck."
+        },
+        "mainSize": {"type": "integer", "description": "For `sideboard`: the size the main deck had."},
+        "setup": {"const": true, "description": "It is asked before a game or event."},
+        "error": {"type": "string", "description": "What was wrong with the last answer."}
+      },
+      "required": ["type", "id", "kind"],
+      "examples": [
+        {
+          "type": "ask",
+          "game": "20261125-143012-0003",
+          "id": 12,
+          "kind": "choose",
+          "message": "Choose a target",
+          "min": 1,
+          "max": 1,
+          "options": [{"i": 0, "label": "Goblin Token", "ref": "card:57"}]
+        },
+        {
+          "type": "ask",
+          "game": "20261125-143012-0003",
+          "id": 14,
+          "kind": "assign",
+          "message": "Assign 4 combat damage from Gnarlback Rhino",
+          "amount": 4,
+          "rules": {"combat": true, "defender": true, "ordered": false, "free": false},
+          "options": [{"i": 0, "label": "Goblin Token", "ref": "card:114", "lethal": 1}, {"i": 1, "label": "Forge", "ref": "player:2", "lethal": 8}]
+        }
+      ]
+    },
+    "server.answered": {
+      "description": "A question was answered, perhaps on another of the seat's connections. Take it away.",
+      "type": "object",
+      "properties": {"type": {"const": "answered"}, "ref": {"$ref": "common.json#/$defs/ref"}, "id": {"type": "integer", "description": "The question's id."}},
+      "required": ["type", "id"],
+      "examples": [{"type": "answered", "id": 12}]
+    },
+    "server.notice": {
+      "description": "Something Forge tells the person.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "notice"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"$ref": "games.json#/$defs/game"},
+        "kind": {"enum": ["info", "error", "flash"], "description": "`flash` means that the click wasn't allowed."},
+        "title": {"type": ["string", "null"], "description": "A heading."},
+        "message": {"type": ["string", "null"], "description": "The text."}
+      },
+      "required": ["type", "game", "kind"],
+      "examples": [{"type": "notice", "game": "20261125-143012-0003", "kind": "info", "title": "Forge", "message": "Ann rolled a 4."}]
+    },
+    "server.dice": {
+      "description": "Someone rolled dice. Forge says what came of it in a `notice`.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "dice"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"$ref": "games.json#/$defs/game"},
+        "player": {"type": "integer", "description": "Who rolled. Left out when it isn't known."},
+        "sides": {"type": "integer", "description": "How many sides the dice have."},
+        "results": {"type": "array", "items": {"type": "integer"}, "description": "What was rolled, before anything changes it."},
+        "planar": {"enum": ["planeswalk", "chaos", "blank"], "description": "For the planar die: what it shows, instead of `results`."}
+      },
+      "required": ["type", "game", "sides"],
+      "examples": [{"type": "dice", "game": "20261125-143012-0003", "player": 1, "sides": 20, "results": [17]}]
+    },
+    "server.gameOver": {
+      "description": "The game ended.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "gameOver"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "game": {"$ref": "games.json#/$defs/game"},
+        "winner": {"type": ["string", "null"], "description": "The winner's name. In a team game, one of the winners'."},
+        "won": {"type": "boolean", "description": "Whether this seat won."},
+        "draw": {"type": "boolean", "description": "Whether nobody won."},
+        "winningTeam": {"type": "integer", "description": "The number of the team that won."},
+        "turn": {"type": "integer", "description": "The turn it ended on."},
+        "match": {
+          "type": "object",
+          "description": "For a match of several games: how it stands.",
+          "properties": {
+            "games": {"type": "integer", "description": "The match is the best of this many."},
+            "played": {"type": "integer", "description": "The games played, with this one."},
+            "won": {"type": "integer", "description": "The games this seat won."},
+            "lost": {"type": "integer"},
+            "draws": {"type": "integer", "description": "Left out without any."},
+            "over": {"type": "boolean", "description": "Whether the match is over."}
+          },
+          "required": ["games", "played", "won", "lost", "over"]
+        }
+      },
+      "required": ["type", "game"],
+      "examples": [{"type": "gameOver", "game": "20261125-143012-0003", "winner": "Ann", "won": true, "draw": false, "turn": 9}]
+    },
+    "client.act": {
+      "description": "A button or a click in the seat's game. What isn't possible at the moment is ignored, as Forge ignores such a click, or gets a `notice`. The error is `noGame` when the seat has no running game.\n\n| `action` | With | |\n| --- | --- | --- |\n| `ok`, `cancel` | `decision` | The prompt's first or second button. |\n| `card` | `id` | Click a card: cast it, play it, use it, choose it, attack, block or pay with it. |\n| `player` | `id` | Click a player. |\n| `stack` | `id` | Click a spell or ability on the stack. |\n| `mana` | `color` | Pay with one mana from the pool: `W`, `U`, `B`, `R`, `G` or `C`. |\n| `alphaStrike` | | Attack with everything. |\n| `undo` | | Undo the last action, where Forge can. |\n| `passUntilEndOfTurn` | `decision` | Pass until the end of the turn. |\n| `yield` | `until`, `decision` | Pass until the `stack` is empty, or until a `step`: `phase` of `player`'s turn. `none` stops. |\n| `autoYield` | `key`, `on` | Always pass on the ability with this `yieldKey`, or stop with `on` false. |\n| `concede` | | Concede the game. |",
+      "x-role": "player",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {"const": "act"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "action": {
+          "enum": ["ok", "cancel", "card", "player", "stack", "mana", "alphaStrike", "undo", "passUntilEndOfTurn", "yield", "autoYield", "concede"],
+          "description": "What was done."
+        },
+        "id": {"type": "integer", "description": "The card's, player's or stack item's id."},
+        "color": {"enum": ["W", "U", "B", "R", "G", "C"], "description": "A type of mana."},
+        "decision": {"type": ["integer", "null"], "description": "The prompt's `decision`. Without one, the press counts as current."},
+        "until": {"enum": ["stack", "step", "none"], "description": "For `yield`."},
+        "player": {"type": "integer", "description": "For `yield` until a step: whose turn."},
+        "phase": {
+          "enum": [
+            "UPKEEP",
+            "DRAW",
+            "MAIN1",
+            "COMBAT_BEGIN",
+            "COMBAT_DECLARE_ATTACKERS",
+            "COMBAT_DECLARE_BLOCKERS",
+            "COMBAT_FIRST_STRIKE_DAMAGE",
+            "COMBAT_DAMAGE",
+            "COMBAT_END",
+            "MAIN2",
+            "END_OF_TURN"
+          ],
+          "description": "For `yield` until a step: which."
+        },
+        "key": {"type": "string", "maxLength": 5000, "description": "For `autoYield`."},
+        "on": {"type": "boolean", "description": "For `autoYield`. True unless given."}
+      },
+      "required": ["type", "action"],
+      "examples": [{"type": "act", "action": "ok", "decision": 17}, {"type": "act", "action": "card", "id": 41}],
+      "oneOf": [
+        {"type": "object", "properties": {"action": {"enum": ["ok", "cancel", "alphaStrike", "undo", "passUntilEndOfTurn", "concede"]}}},
+        {"type": "object", "properties": {"action": {"enum": ["card", "player", "stack"]}}, "required": ["id"]},
+        {"type": "object", "properties": {"action": {"const": "mana"}}, "required": ["color"]},
+        {"type": "object", "properties": {"action": {"const": "yield"}, "until": {"enum": ["stack", "none"]}}, "required": ["until"]},
+        {"type": "object", "properties": {"action": {"const": "yield"}, "until": {"const": "step"}}, "required": ["until", "player", "phase"]},
+        {"type": "object", "properties": {"action": {"const": "autoYield"}}, "required": ["key"]}
+      ]
+    },
+    "client.answer": {
+      "description": "Answers a question. One that is answered already is ignored.",
+      "x-role": "player",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {"const": "answer"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "id": {"type": "integer", "description": "The question's id."},
+        "value": {"description": "The answer, as `ask` says."}
+      },
+      "required": ["type", "id", "value"],
+      "examples": [{"type": "answer", "id": 12, "value": [0]}]
+    },
+    "client.personal": {
+      "description": "How the player likes to play. It counts from now on, at every seat they take. What is left out is as Forge has it, not as it was before. Forge also stops for anything that needs a decision, such as blockers.",
+      "x-role": "player",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {"const": "personal"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "stops": {
+          "type": "object",
+          "description": "The steps where you get priority with an empty stack. Forge passes for you at the others.",
+          "properties": {
+            "mine": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "UNTAP",
+                  "UPKEEP",
+                  "DRAW",
+                  "MAIN1",
+                  "COMBAT_BEGIN",
+                  "COMBAT_DECLARE_ATTACKERS",
+                  "COMBAT_DECLARE_BLOCKERS",
+                  "COMBAT_FIRST_STRIKE_DAMAGE",
+                  "COMBAT_DAMAGE",
+                  "COMBAT_END",
+                  "MAIN2",
+                  "END_OF_TURN",
+                  "CLEANUP"
+                ]
+              },
+              "maxItems": 13,
+              "description": "On your own turn. `MAIN1`, `COMBAT_DECLARE_ATTACKERS` and `MAIN2` unless given."
+            },
+            "theirs": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "UNTAP",
+                  "UPKEEP",
+                  "DRAW",
+                  "MAIN1",
+                  "COMBAT_BEGIN",
+                  "COMBAT_DECLARE_ATTACKERS",
+                  "COMBAT_DECLARE_BLOCKERS",
+                  "COMBAT_FIRST_STRIKE_DAMAGE",
+                  "COMBAT_DAMAGE",
+                  "COMBAT_END",
+                  "MAIN2",
+                  "END_OF_TURN",
+                  "CLEANUP"
+                ]
+              },
+              "maxItems": 13,
+              "description": "On everyone else's. `COMBAT_DECLARE_BLOCKERS` and `END_OF_TURN` unless given."
+            }
+          }
+        },
+        "interrupts": {
+          "type": "object",
+          "description": "What ends a yield (`act` with `yield`).",
+          "properties": {
+            "attackers": {"type": "boolean", "description": "You are attacked. True unless given."},
+            "opponentSpell": {"type": "boolean", "description": "An opponent casts a spell or uses an ability. True unless given."},
+            "targeting": {"type": "boolean", "description": "You or something of yours becomes a target."},
+            "triggers": {"type": "boolean", "description": "An ability triggers."},
+            "reveal": {"type": "boolean", "description": "Something is revealed."},
+            "massRemoval": {"type": "boolean", "description": "A spell would remove many permanents."}
+          }
+        },
+        "graveyardOrder": {
+          "enum": ["never", "relevant", "always"],
+          "description": "When you are asked the order of cards that go to your graveyard together. `relevant`, the default, is only while a card in play cares."
+        }
+      },
+      "required": ["type"],
+      "examples": [{"type": "personal", "stops": {"mine": ["MAIN1", "MAIN2"], "theirs": ["END_OF_TURN"]}, "graveyardOrder": "never"}]
+    }
+  }
+}

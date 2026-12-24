@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lobbies",
+  "description": "People play together in a lobby: a game, a booster draft (Drafts) or a tournament (Tournaments). Someone creates one and is its leader. Others join it, each sits down and chooses a deck, and the leader starts the game. When it is over the lobby is still there, with the same people and decks, for the next one.\n\n1. A player without a lobby gets `lobbies`, the list of open ones, after `welcome` and whenever it changes.\n2. `createLobby` or `joinLobby` is answered with `lobby`, which is the whole lobby. Everyone in it gets it again after each change.\n3. Each player sends `chooseDeck`, then `ready`.\n4. The leader sends `startGame`. Each player gets `seated` with their place in the game, and the game follows (Playing).\n5. After the game the lobby is back in `setup`, or in `between` when a match goes on: then the leader sends `nextGame`.\n\nA player is in one lobby at a time. `setup.kind` says what the leader's `startGame` starts. A match is one game, or several with the same seats and decks (`setup.games`). Seats, decks and the setup can only change while nothing is being played. Until then the error is `lobbyPlaying`.\n\n**The leader** changes the lobby and its seats and starts and ends its games. When they leave, the player who has been there longest leads. The server's admin can do what a leader can in any lobby they are in, and can close any lobby.\n\n**Seats** are numbered from 0. Each is for a player, for Forge's AI, or closed. A player without a seat stays in the lobby but doesn't play.\n\n**Losing the connection.** A player who reconnects with their player key is still in their lobby, and gets `lobby`, its `chat` since they joined, and their game. They have two minutes to come back. During a game their seat is theirs until it ends, and the game waits when it needs them. The leader can wait, give the seat to Forge's AI, or remove them. When the leader is away for two minutes, someone who is here leads.\n\n**Watching.** When every seat is Forge's AI's, the people in the lobby watch the game, and anyone can join to watch. There is no watching a game that people play.\n\nA lobby that everyone has left closes, and so does one where nobody has been connected for half an hour of a game.",
+  "$defs": {
+    "lobbyId": { "type": "string", "maxLength": 100, "description": "The lobby's id." },
+    "lobbyName": { "type": "string", "minLength": 1, "maxLength": 60, "description": "The lobby's name." },
+    "allow": {
+      "type": "object",
+      "description": "Who may join besides people. Both are true unless changed. It counts for players who join from then on.",
+      "properties": {
+        "bots": { "type": "boolean", "description": "Programs that play. False keeps out LLMs too." },
+        "llms": { "type": "boolean", "description": "Programs that use generative AI." }
+      }
+    },
+    "lobbySetup": {
+      "type": "object",
+      "description": "The game a lobby plays. What is left out stays as it is, and in a new lobby is what the text says.",
+      "properties": {
+        "kind": { "enum": ["game", "draft", "tournament"], "description": "What `startGame` starts: a match for two to six players, a booster draft for two to eight (Drafts), or a tournament for three to sixteen (Tournaments). `game` unless given." },
+        "draft": { "$ref": "drafts.json#/$defs/draftSetup" },
+        "tournament": { "$ref": "tournaments.json#/$defs/tournamentSetup" },
+        "mode": { "$ref": "games.json#/$defs/mode", "description": "What is played: one of Forge's modes, or one that an extension adds (`welcome.modes`). A new mode starts with its own options, and can change the seats." },
+        "options": { "type": "object", "additionalProperties": { "type": ["integer", "boolean", "string", "object"] }, "description": "For an extension's mode: what the leader chose of its `options`, by their ids." },
+        "allowIllegal": { "type": "boolean", "description": "Play even with decks that break the mode's deck rules. False unless given." },
+        "twoHeadedGiant": { "type": "boolean", "description": "Two-Headed Giant, for exactly four players: the first two against the last two." },
+        "sharedTeamTurns": { "type": "boolean", "description": "When seats have a `team`: each team shares its life and turns." },
+        "variants": { "$ref": "games.json#/$defs/variants" },
+        "archenemy": { "type": "integer", "minimum": 0, "maximum": 15, "description": "For `archenemy`: the archenemy's seat in the lobby. 0 unless given." },
+        "games": { "$ref": "games.json#/$defs/matchLength" },
+        "timers": { "$ref": "games.json#/$defs/timers" },
+        "sideboarding": { "type": "boolean", "description": "Whether players sideboard between the games of a match. True unless given. Forge asks only where its rules allow it, which Commander's don't." },
+        "rules": { "$ref": "server.json#/$defs/rules", "description": "The game's rules. In a new lobby they are as in Forge's settings." }
+      }
+    },
+    "lobbyPlayer": {
+      "type": "object",
+      "description": "Someone in the lobby.",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "bot": { "const": true, "description": "A program makes this player's decisions." },
+        "llm": { "const": true, "description": "That program uses generative AI." },
+        "portrait": { "type": "integer" },
+        "here": { "type": "boolean", "description": "Whether they are connected now." },
+        "ready": { "type": "boolean", "description": "Whether they are ready to start." },
+        "deck": { "$ref": "#/$defs/lobbyDeck", "description": "Their deck. Left out until they choose one." }
+      },
+      "required": ["id", "name", "here", "ready"]
+    },
+    "lobbyDeck": {
+      "type": "object",
+      "description": "What everyone in a lobby sees of a deck. Its cards stay private.",
+      "properties": {
+        "name": { "type": "string" },
+        "colors": { "type": "string", "description": "Letters of `WUBRG`. Left out for a deck that is picked at random as the game starts." },
+        "unchecked": { "const": true, "description": "Whether the mode allows it isn't known, since the mode's extension didn't answer." }
+      },
+      "required": ["name"]
+    },
+    "lobbySeat": {
+      "type": "object",
+      "description": "One seat of a lobby.",
+      "properties": {
+        "seat": { "type": "integer", "description": "Its number in the lobby, from 0." },
+        "for": { "enum": ["player", "ai", "closed"], "description": "Who it is for: a player, Forge's AI, or nobody." },
+        "player": { "type": "string", "description": "The id of the player who has it. Left out while it is free." },
+        "team": { "type": "integer", "description": "Its team, when it has one." },
+        "name": { "type": "string", "description": "For Forge's AI: the name it was given." },
+        "aiProfile": { "type": "string", "description": "For Forge's AI: how it plays." },
+        "deck": { "$ref": "#/$defs/lobbyDeck", "description": "For Forge's AI: its deck. A player's is with the player." },
+        "gameSeat": { "type": "integer", "description": "During a game: its number there, as in `seats` and `seated`. Closed seats have none." },
+        "packs": { "type": "integer", "description": "During a draft: how many packs are waiting here, with the one being picked from." }
+      },
+      "required": ["seat", "for"]
+    },
+    "listedLobby": {
+      "type": "object",
+      "description": "A lobby in the list.",
+      "properties": {
+        "id": { "$ref": "#/$defs/lobbyId" },
+        "name": { "type": "string" },
+        "open": { "type": "boolean", "description": "Whether anyone may join. The list has only open lobbies, but the admin sees the others too." },
+        "kind": { "enum": ["game", "draft", "tournament"], "description": "What it plays next, or is playing." },
+        "mode": { "$ref": "games.json#/$defs/mode" },
+        "state": { "$ref": "#/$defs/lobbyState" },
+        "leader": { "type": "string", "description": "The leader's name." },
+        "players": { "type": "integer", "description": "How many players are in it." },
+        "seats": { "type": "integer", "description": "How many seats it has, without the closed ones." },
+        "free": { "type": "integer", "description": "How many seats are free for a player." },
+        "bots": { "type": "integer", "description": "How many players are Bots, LLMs among them." },
+        "llms": { "type": "integer", "description": "How many players are LLMs." },
+        "ais": { "type": "integer", "description": "How many seats are Forge's AI's." }
+      },
+      "required": ["id", "name", "open", "kind", "mode", "state", "leader", "players", "seats", "free", "bots", "llms", "ais"]
+    },
+    "lobbyState": { "enum": ["setup", "playing", "between"], "description": "`setup` until a game starts, `playing` during one, and `between` when a match has another game to come, or a tournament another round. A draft is `playing` too." },
+    "client.listLobbies": {
+      "description": "Asks for the list of lobbies. A player without a lobby gets it whenever it changes, without asking.",
+      "x-role": "player", "x-answer": "lobbies",
+      "type": "object",
+      "properties": { "type": { "const": "listLobbies" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listLobbies", "ref": 2 }]
+    },
+    "server.lobbies": {
+      "description": "The lobbies to join.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "lobbies" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobbies": { "type": "array", "items": { "$ref": "#/$defs/listedLobby" }, "description": "The lobbies, oldest first." }
+      },
+      "required": ["type", "lobbies"],
+      "examples": [{ "type": "lobbies", "lobbies": [{ "id": "L1", "name": "Friday", "open": true, "kind": "game", "mode": "constructed", "state": "setup", "leader": "Ann", "players": 1, "seats": 2, "free": 1, "bots": 0, "llms": 0, "ais": 0 }] }]
+    },
+    "client.createLobby": {
+      "description": "Creates a lobby, with you in its first seat as its leader. The error is `inLobby` when you are in one already, `tooManyLobbies` when the server has as many as it allows, and `notAllowed` when only the admin may create them (`welcome.canCreateLobbies`).",
+      "x-role": "player", "x-answer": "lobby",
+      "type": "object",
+      "properties": {
+        "type": { "const": "createLobby" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "$ref": "#/$defs/lobbyName", "description": "Its name. `Ann's lobby` and so on unless given." },
+        "open": { "type": "boolean", "description": "Whether everyone sees it and may join. Otherwise people need its invite code. True unless given." },
+        "seats": { "type": "integer", "minimum": 2, "maximum": 16, "description": "How many seats it has. 2 unless given." },
+        "allow": { "$ref": "#/$defs/allow" },
+        "setup": { "$ref": "#/$defs/lobbySetup" }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "createLobby", "ref": 3, "name": "Friday", "seats": 4, "setup": { "mode": "commander" } }]
+    },
+    "client.joinLobby": {
+      "description": "Joins a lobby, by its id when it is open or by its invite code. You get its first free seat. While they play a match you get none, unless the leader gives you someone's (`changeSeat`). The error is `noLobby` when there is no such lobby, or it isn't open and you gave no code. It is `inLobby` when you are in one already, `lobbyFull` when no seat is free, `lobbyPlaying` while they draft or play a tournament in it, `notWelcome` when it keeps out Bots or LLMs and you are one, `notAllowed` when its leader removed you, and `cannotShow` when its mode needs something your client doesn't support (Extensions).",
+      "x-role": "player", "x-answer": "lobby",
+      "type": "object",
+      "properties": {
+        "type": { "const": "joinLobby" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "#/$defs/lobbyId" },
+        "code": { "type": "string", "maxLength": 100, "description": "Its invite code, instead of `lobby`. Capitals, spaces and dashes don't matter." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "joinLobby", "ref": 3, "lobby": "L1" }, { "type": "joinLobby", "code": "K7QM-2XHD" }]
+    },
+    "server.lobby": {
+      "description": "Your lobby as it is now. It is sent when you join, after every change and when you reconnect.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "lobby" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "$ref": "#/$defs/lobbyId" },
+        "name": { "type": "string", "description": "Its name." },
+        "open": { "type": "boolean", "description": "Whether everyone sees it and may join." },
+        "code": { "type": "string", "description": "Its invite code, for people to type." },
+        "leader": { "type": "string", "description": "The leader's id." },
+        "state": { "$ref": "#/$defs/lobbyState" },
+        "game": { "$ref": "games.json#/$defs/game", "description": "The id of its latest game. Left out before the first." },
+        "drafted": { "const": true, "description": "The players drafted here, and play with what they drafted until the mode changes (Drafts)." },
+        "tournament": { "$ref": "tournaments.json#/$defs/tournament" },
+        "resumes": { "const": true, "description": "The lobby goes on with a saved tournament, which `tournament` shows as it was saved (Tournaments). Its setup and decks can't change until the tournament is over." },
+        "status": {
+          "type": "object",
+          "description": "What an extension's mode says about how things stand. Left out when it says nothing.",
+          "properties": { "text": { "type": "string", "description": "A line for everyone." }, "data": { "$ref": "extensions.json#/$defs/noteData" } },
+          "required": ["text"]
+        },
+        "allow": { "$ref": "#/$defs/allow" },
+        "setup": { "$ref": "#/$defs/lobbySetup", "description": "The game it plays, with every rule given." },
+        "players": { "type": "array", "items": { "$ref": "#/$defs/lobbyPlayer" }, "description": "Everyone in it, the one who has been there longest first." },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/lobbySeat" }, "description": "Its seats, in order." }
+      },
+      "required": ["type", "id", "name", "open", "code", "leader", "state", "allow", "setup", "players", "seats"],
+      "examples": [{ "type": "lobby", "ref": 3, "id": "L1", "name": "Friday", "open": true, "code": "K7QM-2XHD", "leader": "p1", "state": "setup", "allow": { "bots": true, "llms": true }, "setup": { "kind": "game", "mode": "constructed", "games": 1, "rules": { "mulligan": "London", "undo": "Free" } }, "players": [{ "id": "p1", "name": "Ann", "here": true, "ready": false, "deck": { "name": "Elves", "colors": "G" } }], "seats": [{ "seat": 0, "for": "player", "player": "p1" }, { "seat": 1, "for": "player" }] }]
+    },
+    "client.leaveLobby": {
+      "description": "Leaves your lobby. If you are in its game, you concede. A lobby that everyone has left closes. The error is `noLobby` when you are in none.",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "leaveLobby" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "leaveLobby", "ref": 9 }]
+    },
+    "server.leftLobby": {
+      "description": "You are no longer in a lobby. `lobbies` follows.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "leftLobby" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "#/$defs/lobbyId" },
+        "reason": { "enum": ["left", "removed", "closed"], "description": "You left, its leader or the admin removed you, or it closed." }
+      },
+      "required": ["type", "lobby", "reason"],
+      "examples": [{ "type": "leftLobby", "lobby": "L1", "reason": "removed" }]
+    },
+    "client.takeSeat": {
+      "description": "Moves you to another free seat, or away from your seat. You keep your deck. For a seat that isn't free the error is `seatTaken`.",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "takeSeat" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "seat": { "type": ["integer", "null"], "minimum": 0, "maximum": 15, "description": "The seat, or null to stand up." }
+      },
+      "required": ["type", "seat"],
+      "examples": [{ "type": "takeSeat", "seat": 1 }]
+    },
+    "client.chooseDeck": {
+      "description": "Chooses the deck you play. The others see its name and colors. When it breaks the mode's deck rules the error is `illegalDeck` with Forge's reason, and `deckFailed` for a deck there isn't or a card Forge doesn't have. You keep the deck for the lobby's later games. After a draft it is a deck from the cards you drafted (Drafts).",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "chooseDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "deck": {
+          "description": "A deck's id from `decks`, or `random` for one of Forge's precons, legal in the mode. Or the deck itself, by its cards: a printing Forge doesn't have becomes another of the same card. The admin can also give `random:generated`, `random:user` or `random:favorite` (Starting games).",
+          "oneOf": [{ "type": "string", "maxLength": 300 }, { "$ref": "decks.json#/$defs/decklist" }]
+        },
+        "vanguard": { "type": ["string", "null"], "maxLength": 200, "description": "For the variant `vanguard`: your avatar, from `welcome.vanguards`. Without one, your deck's own or a random one." }
+      },
+      "required": ["type", "deck"],
+      "examples": [{ "type": "chooseDeck", "ref": 5, "deck": { "name": "Elves", "sections": { "Main": [{ "name": "Llanowar Elves", "count": 4 }, { "name": "Forest", "count": 56 }] } } }, { "type": "chooseDeck", "deck": "precon:Abzan Siege" }]
+    },
+    "client.ready": {
+      "description": "Says whether you are ready to start. You need a seat, and a deck unless you are about to draft, or the error is `notReady`. Everyone is asked again after a game and when the leader changes what is played. In a tournament it says that you are ready for your next game.",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "ready" }, "ref": { "$ref": "common.json#/$defs/ref" }, "ready": { "type": "boolean", "description": "Whether you are ready." } },
+      "required": ["type", "ready"],
+      "examples": [{ "type": "ready", "ref": 6, "ready": true }]
+    },
+    "client.changeLobby": {
+      "description": "Changes the lobby. What is left out stays. The name, `open`, `allow` and the leader can change during a match too. A setup Forge can't play gets `setupFailed`.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changeLobby" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "$ref": "#/$defs/lobbyName" },
+        "open": { "type": "boolean", "description": "Whether everyone sees it and may join." },
+        "allow": { "$ref": "#/$defs/allow" },
+        "leader": { "type": "string", "maxLength": 100, "description": "The id of the player who leads from now on." },
+        "seats": { "type": "integer", "minimum": 2, "maximum": 16, "description": "How many seats it has. Players on seats that go stay, without a seat." },
+        "setup": { "$ref": "#/$defs/lobbySetup" }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "changeLobby", "setup": { "mode": "modern", "games": 3 } }]
+    },
+    "client.changeSeat": {
+      "description": "Changes a seat. During a match a player's seat can change hands, and nothing else. `player` gives it to someone in the lobby who has no seat, and they play on from there under the seat's name. `for` as `ai` gives it to Forge's AI, which keeps it to the end of the game, and also of a draft. Whoever had the seat stays in the lobby. In a tournament none of this is possible.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "changeSeat" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "seat": { "type": "integer", "minimum": 0, "maximum": 15, "description": "The seat to change." },
+        "for": { "enum": ["player", "ai", "closed"], "description": "Who it is for. A player who has it stays in the lobby, without a seat." },
+        "player": { "type": ["string", "null"], "maxLength": 100, "description": "Puts the player with this id on it. Whoever has it takes their seat instead. Null frees it." },
+        "team": { "type": ["integer", "null"], "minimum": 0, "maximum": 15, "description": "Its team, or null for none. When any seat has a team, a seat without one is a team of its own." },
+        "deck": {
+          "description": "For Forge's AI: its deck, as in `chooseDeck`. `random` unless given.",
+          "oneOf": [{ "type": "string", "maxLength": 300 }, { "$ref": "decks.json#/$defs/decklist" }]
+        },
+        "name": { "type": ["string", "null"], "maxLength": 40, "description": "For Forge's AI: its name. Without one it is named after its commander, or `Forge`." },
+        "aiProfile": { "type": ["string", "null"], "maxLength": 100, "description": "For Forge's AI: how it plays, from `welcome.aiProfiles`, or `random`." }
+      },
+      "required": ["type", "seat"],
+      "examples": [{ "type": "changeSeat", "seat": 1, "for": "ai", "aiProfile": "Default", "deck": "random" }]
+    },
+    "client.removePlayer": {
+      "description": "Removes a player from the lobby. If they are in its game, they concede. They can't join this lobby again. The error is `noPlayer` for someone who isn't in it.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "removePlayer" }, "ref": { "$ref": "common.json#/$defs/ref" }, "player": { "type": "string", "maxLength": 100, "description": "The player's id." } },
+      "required": ["type", "player"],
+      "examples": [{ "type": "removePlayer", "player": "p2" }]
+    },
+    "client.startGame": {
+      "description": "Starts the lobby's game, draft or tournament. Every player's seat needs a player who is ready, with a deck unless they are about to draft. Whoever sends this is ready by that. The error is `notReady` when something is missing, with what in its message. It is `tooManyGames` or `tooManyAis` when the server plays as many as it allows, `illegalDeck` when a deck breaks the mode's rules, and `setupFailed` when Forge can't start it.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "startGame" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "startGame", "ref": 6 }]
+    },
+    "client.nextGame": {
+      "description": "Starts the match's next game, when the lobby is `between` games. Forge first asks each player to sideboard, where the match allows it. A match goes on only while everyone who started it is still playing: after someone left or gave their seat to Forge's AI, the lobby goes back to `setup`. In a tournament it starts the next round, and the next games of matches, without waiting for everyone to be ready. Without a next game the error is `noGame`.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "nextGame" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "nextGame" }]
+    },
+    "client.endGame": {
+      "description": "Ends the lobby's game for everyone, as a draw. `between` the games of a match it ends the match. It ends a whole draft or tournament. Without either the error is `noGame`.",
+      "x-role": "leader", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "endGame" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "endGame" }]
+    },
+    "client.closeLobby": {
+      "description": "Closes a lobby, whoever leads it, and ends its game. The error is `noLobby` when there is no such lobby.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "closeLobby" }, "ref": { "$ref": "common.json#/$defs/ref" }, "lobby": { "$ref": "#/$defs/lobbyId" } },
+      "required": ["type", "lobby"],
+      "examples": [{ "type": "closeLobby", "lobby": "L1" }]
+    },
+    "client.chat": {
+      "description": "Says something to everyone in your lobby. Someone who says a lot in a short time gets the error `chatTooFast`.",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "chat" }, "ref": { "$ref": "common.json#/$defs/ref" }, "text": { "type": "string", "minLength": 1, "maxLength": 500, "description": "What to say, on one line." } },
+      "required": ["type", "text"],
+      "examples": [{ "type": "chat", "ref": 4, "text": "One sec, picking a deck" }]
+    },
+    "server.chat": {
+      "description": "Someone in your lobby said something, you included. Show it as plain text. After you reconnect you get the last 100 since you joined again, with the same `id`.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "chat" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "#/$defs/lobbyId" },
+        "id": { "type": "integer", "description": "Its number in this lobby. Later ones are higher." },
+        "from": { "$ref": "connecting.json#/$defs/player", "description": "Who said it, as they were then." },
+        "text": { "type": "string", "description": "What they said." },
+        "at": { "type": "integer", "description": "When, in milliseconds since 1970." }
+      },
+      "required": ["type", "lobby", "id", "from", "text", "at"],
+      "examples": [{ "type": "chat", "lobby": "L1", "id": 1, "from": { "id": "p2", "name": "Ben" }, "text": "One sec, picking a deck", "at": 1798131600000 }]
+    }
+  }
+}

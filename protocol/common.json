@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Common to every message",
+  "description": "A message is one JSON object in one WebSocket text frame, with its name in `type`.\n\nA request can carry a `ref`, and its answer repeats it. A request that has nothing to answer with gets `done`. Without a `ref`, a request that works may get no answer, and one that fails always gets an `error`.",
+  "$defs": {
+    "ref": {
+      "type": ["string", "number"],
+      "maxLength": 100,
+      "description": "Your own number or text for this request. Its answer has the same one."
+    },
+    "server.done": {
+      "description": "A request worked, and there is nothing else to say. Sent only for a request with a `ref`.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "done" },
+        "ref": { "$ref": "#/$defs/ref" }
+      },
+      "required": ["type", "ref"],
+      "examples": [{ "type": "done", "ref": 4 }]
+    },
+    "server.error": {
+      "description": "Something a client asked for didn't work.\n\n| `code` | Meaning |\n| --- | --- |\n| `protocol` | The client speaks another version of the protocol. |\n| `notAllowed` | This needs the admin or the lobby's leader, or a secret that is missing or wrong. |\n| `tooManyTries` | Too many wrong passwords, codes or keys from this address. Wait. |\n| `full` | The server has as many connections as it allows. |\n| `kicked`, `banned` | The admin removed you. The connection closes. |\n| `tooFast` | You sent far more messages than anyone playing does. The connection closes. |\n| `unknownMessage` | There is no such message in this version. |\n| `badMessage` | The message is wrong. `message` names the field. |\n| `badSetting` | A setting can't have that value. |\n| `noPlayer` | There is no such player. |\n| `noGame` | No game or draft is running there, or there is no such table or saved game. |\n| `noTournament` | There is no such saved tournament. |\n| `inLobby`, `noLobby` | You are in a lobby already, or in none. Or there is no such lobby. |\n| `tooManyLobbies`, `tooManyGames`, `tooManyAis` | The server has as many lobbies, games or Forge AI players as it allows. |\n| `lobbyFull`, `lobbyPlaying`, `notWelcome` | You can't join the lobby, or not change it now: no seat is free, a game is on, or it keeps out Bots or LLMs. |\n| `seatTaken` | Someone has that seat, or it isn't for players. |\n| `notReady` | Something is missing before a game can start. |\n| `chatTooFast` | You said too much in a short time. Your message wasn't sent. |\n| `illegalDeck` | A deck breaks the mode's rules. |\n| `setupFailed`, `setupCancelled` | A game or event couldn't start, or its setup was cancelled. |\n| `deckFailed`, `deckExists` | A deck couldn't be read or saved, or there is one with that name already. |\n| `busy` | A download of card pictures is running already. |\n| `limitedFailed`, `gauntletFailed`, `conquestFailed` | Forge can't do that in the event, gauntlet or conquest. |\n| `noQuest`, `questName`, `questNoDeck`, `questCredits`, `questNoMatch`, `questFailed` | Quest. |\n| `latePick` | That draft pick is no longer yours to make. |\n| `lateAnswer` | An extension's program answered a question that nobody waits on any more. |\n| `noAdventure` | This server can't start Adventure, or doesn't run it. |\n| `adventureOpen`, `adventureBusy`, `adventureUnreachable`, `saveChanged`, `notOwned` | An Adventure save's deck couldn't be changed: Adventure is running, is in a duel or doesn't answer, the save changed meanwhile, or the character doesn't own a card. |\n| `failed` | Something else went wrong. The server's log has more. |",
+      "type": "object",
+      "properties": {
+        "type": { "const": "error" },
+        "ref": { "$ref": "#/$defs/ref" },
+        "code": { "type": "string", "description": "What went wrong, to act on. New codes can be added, so treat one you don't know as a general failure." },
+        "message": { "type": "string", "description": "The same for a person, in English. Don't match on it." },
+        "protocol": { "type": "integer", "description": "With the code `protocol`: the version this server speaks." },
+        "wait": { "type": "integer", "description": "With the code `tooManyTries`: how many seconds to wait." }
+      },
+      "required": ["type", "code", "message"],
+      "examples": [{ "type": "error", "ref": 4, "code": "notAllowed", "message": "Only the admin can do that." }]
+    }
+  }
+}

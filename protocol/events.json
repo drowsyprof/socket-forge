@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Events",
+  "description": "What happens at every table, for a client of the admin's that watches over the server. A connection gets these when its `hello` has `events` in `supports`.",
+  "$defs": {
+    "server.deckFacts": {
+      "description": "Facts about the decks in the deck list, for a client with deck rules of its own. After `hello` it has every deck, which can take some seconds. Later ones have the decks that are new or changed.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "deckFacts"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "decks": {"type": "array", "items": {"$ref": "decks.json#/$defs/deckFacts"}, "description": "The decks' facts."}
+      },
+      "required": ["type", "decks"],
+      "examples": [
+        {
+          "type": "deckFacts",
+          "decks": [{"id": "Elves", "hash": "Elves", "kind": "constructed", "tags": [], "checked": [], "forge": {}, "cards": {"Commander": [], "Main": []}, "facts": {}}]
+        }
+      ]
+    },
+    "server.gameStarted": {
+      "description": "A game starts at a table.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "gameStarted" },
+        "table": { "$ref": "games.json#/$defs/table" },
+        "seats": { "type": "array", "items": { "$ref": "games.json#/$defs/seat" }, "description": "The game's seats, in order." }
+      },
+      "required": ["type", "table", "seats"],
+      "examples": [{ "type": "gameStarted", "table": 3, "seats": [{ "seat": 0, "name": "You", "player": "human", "deck": "Elves", "connected": false }] }]
+    },
+    "server.tableSeats": {
+      "description": "A table's seats changed: what its own people get as `seats`.",
+      "type": "object",
+      "properties": {
+        "type": {"const": "tableSeats"},
+        "ref": {"$ref": "common.json#/$defs/ref"},
+        "table": {"$ref": "games.json#/$defs/table"},
+        "seats": {"type": "array", "items": {"$ref": "games.json#/$defs/seat"}, "description": "The seats, in order."}
+      },
+      "required": ["type", "table", "seats"],
+      "examples": [{"type": "tableSeats", "table": 0, "seats": [{"seat": 0, "name": "Ann", "player": "human", "deck": "Elves", "connected": true}]}]
+    }
+  }
+}

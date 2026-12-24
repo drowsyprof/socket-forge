@@ -1,0 +1,1169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quest",
+  "description": "Forge's Quest mode: the player starts with a small collection, wins credits and cards from Forge's AI, and builds better decks from them.\n\n`quests` lists the saved quests, and one of them is open. `questNew` and `questLoad` open one. When none is, Forge's last one is opened by itself. `quest` is the hub: the player's figures, decks, and the duels and challenges to play. The shop, the bazaar, the decks and the tournaments each have a message of their own, and a change to one sends `quest` again where the hub changes too. Quests are Forge's own files, so one started here shows in Forge and the other way round.\n\n`questPlay` starts a match against Forge's AI. After each game, `questResult` says how it went and what was won. While the match isn't over, `questContinue` plays its next game and `questQuit` gives it up.\n\nForge asks some things itself: which set to unlock, which booster to open, whether to leave a tournament. Those come as `ask` messages with `setup` true, answered with `answer`, before the answer to your request. Cards won or bought outside a game are shown with `questCards`, which can also come before it.\n\nA request that can't be done gets an error: `noQuest` (no quest is open), `questName` (a new quest's name is taken, or has nothing in it that can be used), `questNoDeck` (no deck is chosen), `questCredits` (not enough credits), `questNoMatch` (no match is left in the tournament), `illegalDeck` (the deck breaks the quest's rules) or `questFailed` (anything else). A server that runs inside Forge's Adventure answers every request here with `setupFailed`.",
+  "$defs": {
+    "questCard": {
+      "description": "A card, as one printing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The card's name, which decks use." },
+        "set": { "type": "string", "description": "Forge's code of the set this printing is from." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of the card this is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on this printing, when it has one of its own (the Godzilla cards)." },
+        "number": { "type": "string", "description": "The collector number, when Forge has one." },
+        "img": { "type": "string", "description": "The key of the picture, for `GET /img?key=`." },
+        "type": { "type": "string", "description": "The type line." },
+        "cost": { "type": "string", "description": "The mana cost (`{2}{W}{U}`). Empty for a card with none." },
+        "text": { "type": "string", "description": "The rules text, when the card has any." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`) or a planeswalker's starting loyalty (`4`)." },
+        "mv": { "type": "integer", "description": "The mana value." },
+        "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, letters of `WUBRG`." },
+        "group": {
+          "type": "string",
+          "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"],
+          "description": "The group a deck list shows it in. A land that is also a creature is a `creature`."
+        },
+        "rarity": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "MythicRare", "Special", "BasicLand", "Token", "Unknown"], "description": "The printing's rarity." },
+        "count": { "type": "integer", "description": "How many of it." }
+      },
+      "required": ["name", "set", "art", "img", "type", "cost", "mv", "colors", "identity", "group", "rarity", "count"]
+    },
+    "questSections": {
+      "description": "A deck's three sections, each always there, each card with its `count`.",
+      "type": "object",
+      "properties": {
+        "Commander": { "type": "array", "items": { "$ref": "#/$defs/questCard" }, "description": "The commander, or commanders." },
+        "Main": { "type": "array", "items": { "$ref": "#/$defs/questCard" }, "description": "The main deck." },
+        "Sideboard": { "type": "array", "items": { "$ref": "#/$defs/questCard" }, "description": "The sideboard." }
+      },
+      "required": ["Commander", "Main", "Sideboard"]
+    },
+    "questDeckLine": {
+      "description": "A card of a deck as you send it.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name." },
+        "count": { "type": "integer", "minimum": 0, "maximum": 250, "description": "How many. 1 when left out." }
+      },
+      "required": ["name"]
+    },
+    "questPlaces": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "integer" },
+      "description": "How many tournaments the player finished first, second, third and fourth, in that order."
+    },
+    "questItem": {
+      "description": "Something in the shop, or a card the player owns. A card also has the fields every card has, from `art` to `rarity`.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "description": "Names the item, for `questBuy` and `questSell`." },
+        "kind": {
+          "type": "string",
+          "enum": ["card", "booster", "tournament", "fatpack", "box", "precon", "item"],
+          "description": "What it is: a card, a booster, a tournament pack, a fat pack, a box of boosters, or a deck. `item` is anything else."
+        },
+        "name": { "type": "string", "description": "Its name." },
+        "set": { "type": "string", "description": "Forge's code of its set. A deck has none." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of the card this is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on this printing, when it has one of its own (the Godzilla cards)." },
+        "number": { "type": "string", "description": "The collector number, when Forge has one." },
+        "img": { "type": "string", "description": "The key of the picture, for `GET /img?key=`." },
+        "type": { "type": "string", "description": "The type line." },
+        "cost": { "type": "string", "description": "The mana cost (`{2}{W}{U}`). Empty for a card with none." },
+        "text": { "type": "string", "description": "The rules text, when the card has any." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`) or a planeswalker's starting loyalty (`4`)." },
+        "mv": { "type": "integer", "description": "The mana value." },
+        "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, letters of `WUBRG`." },
+        "group": {
+          "type": "string",
+          "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"],
+          "description": "The group a deck list shows it in. A land that is also a creature is a `creature`."
+        },
+        "rarity": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "MythicRare", "Special", "BasicLand", "Token", "Unknown"], "description": "The printing's rarity." },
+        "count": { "type": "integer", "description": "How many the shop has, or the player owns." },
+        "price": { "type": "integer", "description": "What one costs in the shop, or what the shop pays for one the player owns, in credits." },
+        "description": { "type": ["string", "null"], "description": "What is in a sealed product, or what Forge says of a deck. Null for a deck Forge says nothing of." },
+        "image": { "type": "string", "description": "A booster's picture: a path on this server. Left out when Forge has none." },
+        "foil": { "const": true, "description": "The card is a foil." },
+        "decks": { "type": "integer", "description": "An owned card: how many of the quest's decks use it. Left out when none does." },
+        "new": { "const": true, "description": "An owned card: the player got it since the last match began." }
+      },
+      "required": ["key", "kind", "name", "count", "price"]
+    },
+    "questItemCount": {
+      "description": "An item to buy or sell.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The item's `key` in `questShop`." },
+        "count": { "type": "integer", "minimum": 1, "description": "How many. 1 when left out." }
+      },
+      "required": ["key"]
+    },
+    "questDuel": {
+      "description": "A duel the quest offers.",
+      "type": "object",
+      "properties": {
+        "i": { "type": "integer", "description": "Its place in the list, for `questPlay`." },
+        "title": { "type": "string", "description": "Its name, to show." },
+        "opponent": { "type": "string", "description": "The opponent's name, when it isn't the title." },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard", "expert", "wild"], "description": "How hard the opponent is." },
+        "description": { "type": "string", "description": "What Forge says about it." },
+        "opponentDeck": { "type": "string", "description": "The name of the opponent's deck." },
+        "rewards": { "type": "array", "items": { "type": "string" }, "description": "The names of the cards it gives." },
+        "random": { "const": true, "description": "The opponent is a surprise." }
+      },
+      "required": ["i", "title"]
+    },
+    "questChallenge": {
+      "description": "A challenge the quest offers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Names the challenge, for `questPlay`." },
+        "title": { "type": "string", "description": "Its name, to show." },
+        "opponent": { "type": "string", "description": "The opponent's name, when it isn't the title." },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard", "expert", "wild"], "description": "How hard the opponent is." },
+        "description": { "type": "string", "description": "What Forge says about it." },
+        "opponentDeck": { "type": "string", "description": "The name of the opponent's deck." },
+        "rewards": { "type": "array", "items": { "type": "string" }, "description": "The names of the cards it gives." },
+        "credits": { "type": "integer", "description": "The credits it gives." },
+        "aiLife": { "type": "integer", "description": "The opponent's starting life." },
+        "humanLife": { "type": "integer", "description": "The player's starting life, when the challenge sets it." },
+        "ownDeck": { "type": "string", "description": "The name of the deck the player has to use, when the challenge gives one." },
+        "repeatable": { "const": true, "description": "It can be won more than once." },
+        "persistent": { "const": true, "description": "It stays on offer after it is lost." }
+      },
+      "required": ["id", "title", "credits", "aiLife"]
+    },
+    "questDeckInfo": {
+      "description": "One of the quest's decks.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The deck's name." },
+        "cards": { "type": "integer", "description": "How many cards are in the main deck." },
+        "commander": { "type": "string", "description": "The name of its commander, when it has one." },
+        "problem": { "type": "string", "description": "Why the deck can't be played, to show." }
+      },
+      "required": ["name", "cards"]
+    },
+    "questStall": {
+      "description": "A stall in the bazaar.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Names the stall, for `questBazaarBuy`." },
+        "title": { "type": "string", "description": "Its name, to show." },
+        "fluff": { "type": "string", "description": "What Forge says about it." },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "i": { "type": "integer", "description": "Its place in the stall, for `questBazaarBuy`." },
+              "name": { "type": "string", "description": "Its name." },
+              "description": { "type": "string", "description": "What it does." },
+              "price": { "type": "integer", "description": "What it costs, in credits." }
+            },
+            "required": ["i", "name", "description", "price"]
+          },
+          "description": "What it sells now."
+        }
+      },
+      "required": ["name", "title", "fluff", "items"]
+    },
+    "client.quests": {
+      "description": "Asks for the saved quests.",
+      "x-role": "admin",
+      "x-answer": "quests",
+      "type": "object",
+      "properties": { "type": { "const": "quests" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "quests", "ref": 1 }]
+    },
+    "client.questOptions": {
+      "description": "Asks what a new quest can be made with.",
+      "x-role": "admin",
+      "x-answer": "questOptions",
+      "type": "object",
+      "properties": { "type": { "const": "questOptions" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questOptions", "ref": 2 }]
+    },
+    "client.questNew": {
+      "description": "Makes a new quest and opens it. `quest` answers it, then `quests` follows. Gets the error `questName` when the name is taken, and `questFailed` when a choice can't be used.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questNew" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The quest's name. Letters, digits, spaces, `-` and `_` are kept, and anything else is left out."
+        },
+        "difficulty": { "type": "integer", "minimum": 0, "maximum": 3, "description": "0 easy (when left out), 1 medium, 2 hard, 3 expert." },
+        "mode": {
+          "type": "string",
+          "enum": ["classic", "fantasy"],
+          "description": "`fantasy` adds challenges, pets, the bazaar and a life total that grows. `classic` when left out."
+        },
+        "commander": { "type": "boolean", "description": "Play by Commander's rules. False when left out." },
+        "world": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The world to start in: a `name` from `worlds` in `questOptions`. Its `defaultWorld` when left out."
+        },
+        "pool": {
+          "type": "string",
+          "enum": ["Complete", "Sanctioned", "Casual", "Precon", "DraftDeck", "SealedDeck", "Cube"],
+          "description": "Where the starting cards come from. `Complete` (when left out): every card. `Sanctioned`: a format, in `format`. `Casual`: sets, in `sets`. `Precon`: a starter deck, in `precon`. `DraftDeck`, `SealedDeck` and `Cube`: one of the player's events or one of Forge's cubes, in `deck`. Ignored in a world that has a format of its own."
+        },
+        "format": { "type": "string", "minLength": 1, "maxLength": 200, "description": "For `Sanctioned`, which needs it: one of `formats` in `questOptions`." },
+        "sets": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": { "type": "string", "minLength": 1, "maxLength": 10 },
+          "description": "For `Casual`: Forge's set codes. Every set when left out or empty."
+        },
+        "precon": { "type": "string", "minLength": 1, "maxLength": 200, "description": "For `Precon`, which needs it: one of `precons` in `questOptions`." },
+        "deck": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "For `DraftDeck`, `SealedDeck` and `Cube`, which need it: a name from `decks` in `questOptions`."
+        },
+        "distribution": {
+          "type": "string",
+          "enum": ["balanced", "random", "surprise", "boosters"],
+          "description": "How the starting cards are dealt. `balanced` (when left out): evenly over `colors`. `random`: any colors. `surprise`: evenly over colors Forge picks. `boosters`: from boosters."
+        },
+        "colors": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "enum": ["W", "U", "B", "R", "G", "C"] },
+          "description": "For `balanced`: the colors to favor. `C` is colorless."
+        },
+        "boosters": { "type": "integer", "minimum": 1, "maximum": 99, "description": "For `boosters`: how many. 10 when left out." },
+        "artifacts": { "type": "boolean", "description": "Include artifacts. True when left out." },
+        "completeSet": { "type": "boolean", "description": "Start with every card of the pool. False when left out." },
+        "duplicates": { "type": "boolean", "description": "Allow more than one of a card. False when left out." },
+        "prizes": {
+          "type": "string",
+          "enum": ["Complete", "Sanctioned", "Casual"],
+          "description": "Where the cards to win come from: every card, a format in `prizeFormat`, or sets in `prizeSets`. When left out, the same as the starting cards."
+        },
+        "prizeFormat": { "type": "string", "minLength": 1, "maxLength": 200, "description": "For prizes that are `Sanctioned`, which need it: one of `formats` in `questOptions`." },
+        "prizeSets": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": { "type": "string", "minLength": 1, "maxLength": 10 },
+          "description": "For prizes that are `Casual`: Forge's set codes. Every set when left out or empty."
+        },
+        "unlocks": { "type": "boolean", "description": "Let the player unlock more sets. True when left out." }
+      },
+      "required": ["type", "name"],
+      "examples": [
+        {
+          "type": "questNew",
+          "ref": 3,
+          "name": "My quest",
+          "difficulty": 0,
+          "mode": "fantasy",
+          "pool": "Sanctioned",
+          "format": "Modern",
+          "distribution": "balanced",
+          "colors": ["R", "G"],
+          "prizes": "Casual",
+          "prizeSets": ["M20"]
+        }
+      ]
+    },
+    "client.questLoad": {
+      "description": "Opens a quest. Forge opens it next time too.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questLoad" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The quest's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "questLoad", "ref": 4, "name": "My quest" }]
+    },
+    "client.questDelete": {
+      "description": "Deletes a quest and Forge's backup of it. `quests` answers it, then `quest` follows.",
+      "x-role": "admin",
+      "x-answer": "quests",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDelete" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The quest's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "questDelete", "ref": 5, "name": "My quest" }]
+    },
+    "server.quests": {
+      "description": "The saved quests.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "quests" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "current": { "type": "string", "description": "The name of the open quest." },
+        "quests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The quest's name." },
+              "mode": { "type": "string", "enum": ["classic", "fantasy"], "description": "The kind of quest." },
+              "commander": { "type": "boolean", "description": "It is played by Commander's rules." },
+              "difficulty": { "type": "integer", "description": "0 easy, 1 medium, 2 hard, 3 expert." },
+              "wins": { "type": "integer", "description": "Matches won." },
+              "losses": { "type": "integer", "description": "Matches lost." },
+              "credits": { "type": "integer", "description": "The player's credits." },
+              "rank": { "type": "string", "description": "The player's rank, in Forge's words." },
+              "problem": { "type": "string", "description": "Forge can't read this quest. The other fields can be missing then." }
+            },
+            "required": ["name"]
+          },
+          "description": "The quests, by name."
+        }
+      },
+      "required": ["type", "quests"],
+      "examples": [
+        {
+          "type": "quests",
+          "ref": 1,
+          "current": "My quest",
+          "quests": [{ "name": "My quest", "mode": "fantasy", "commander": false, "difficulty": 0, "wins": 3, "losses": 1, "credits": 410, "rank": "Level 1 - Mana Mage" }]
+        }
+      ]
+    },
+    "server.questOptions": {
+      "description": "What a new quest can be made with. `questNew` takes the names.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questOptions" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "worlds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The world's name." },
+              "format": { "const": true, "description": "The world has a format of its own, which sets the starting cards." }
+            },
+            "required": ["name"]
+          },
+          "description": "The worlds a quest can start in."
+        },
+        "defaultWorld": { "type": "string", "description": "The world a quest starts in when none is named." },
+        "formats": { "type": "array", "items": { "type": "string" }, "description": "The formats a `Sanctioned` pool can have." },
+        "precons": { "type": "array", "items": { "type": "string" }, "description": "The starter decks a `Precon` pool can have." },
+        "decks": {
+          "description": "The decks a pool of each of these kinds can be taken from.",
+          "type": "object",
+          "properties": {
+            "DraftDeck": { "type": "array", "items": { "type": "string" }, "description": "The player's booster drafts." },
+            "SealedDeck": { "type": "array", "items": { "type": "string" }, "description": "The player's Sealed pools." },
+            "Cube": { "type": "array", "items": { "type": "string" }, "description": "Forge's cubes." }
+          },
+          "required": ["DraftDeck", "SealedDeck", "Cube"]
+        }
+      },
+      "required": ["type", "worlds", "defaultWorld", "formats", "precons", "decks"],
+      "examples": [
+        {
+          "type": "questOptions",
+          "ref": 2,
+          "worlds": [{ "name": "Main world" }, { "name": "Random Standard", "format": true }],
+          "defaultWorld": "Main world",
+          "formats": ["Standard", "Modern"],
+          "precons": ["Abzan Siege"],
+          "decks": { "DraftDeck": ["Core Set 2020 (M20) 2026-11-26 21.21"], "SealedDeck": [], "Cube": ["Vintage Cube"] }
+        }
+      ]
+    },
+    "client.quest": {
+      "description": "Asks for the open quest.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": { "type": { "const": "quest" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "quest", "ref": 6 }]
+    },
+    "client.questLoadout": {
+      "description": "Changes what the player takes into each match, in a Fantasy quest. A field left out stays as it is. Gets the error `questFailed` for something the player doesn't own.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questLoadout" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plant": { "type": "boolean", "description": "Start with the plant on the battlefield." },
+        "pet": { "type": ["string", "null"], "maxLength": 200, "description": "The pet to start with, one of `pets` in the quest's `loadout`. Null for none." },
+        "matchLength": { "type": "integer", "enum": [1, 3, 5], "description": "Play the best of this many games, one of `matchLengths` in the quest's `loadout`." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "questLoadout", "ref": 7, "plant": true, "pet": "Wolf", "matchLength": 1 }]
+    },
+    "client.questZeppelin": {
+      "description": "Flies the zeppelin, which brings new challenges. It can fly once between matches. Gets the error `questFailed` when it can't.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": { "type": { "const": "questZeppelin" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questZeppelin", "ref": 8 }]
+    },
+    "client.questUnlock": {
+      "description": "Unlocks a set for credits. Forge asks which one first.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": { "type": { "const": "questUnlock" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questUnlock", "ref": 9 }]
+    },
+    "client.questTravel": {
+      "description": "Travels to another world. Forge asks which one first.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": { "type": { "const": "questTravel" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questTravel", "ref": 10 }]
+    },
+    "server.quest": {
+      "description": "The hub of the open quest. When none is open, only `active` is there, and it is false.\n\nForge offers new duels each time this is sent, so play one by its place in the last list you got.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "quest" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "active": { "type": "boolean", "description": "A quest is open. The other fields are there only then." },
+        "name": { "type": "string", "description": "The quest's name." },
+        "rank": { "type": "string", "description": "The player's rank, in Forge's words." },
+        "level": { "type": "integer", "description": "The player's level." },
+        "mode": { "type": "string", "enum": ["classic", "fantasy"], "description": "The kind of quest." },
+        "commander": { "type": "boolean", "description": "It is played by Commander's rules." },
+        "difficulty": { "type": "integer", "description": "0 easy, 1 medium, 2 hard, 3 expert." },
+        "credits": { "type": "integer", "description": "The player's credits." },
+        "life": { "type": "integer", "description": "The life the player starts each match with." },
+        "wins": { "type": "integer", "description": "Matches won." },
+        "losses": { "type": "integer", "description": "Matches lost." },
+        "streak": { "type": "integer", "description": "Matches won in a row, now." },
+        "bestStreak": { "type": "integer", "description": "The most matches won in a row." },
+        "world": { "type": "string", "description": "The world the player is in." },
+        "format": { "type": "string", "description": "The format of the quest's cards, when it has one." },
+        "challengeIn": { "type": "integer", "description": "How many more wins bring the next challenge. 0 when one is ready." },
+        "unlockTokens": { "type": "integer", "description": "How many sets the player can unlock." },
+        "canUnlock": { "type": "boolean", "description": "`questUnlock` can be used now." },
+        "draftTokens": { "type": "integer", "description": "How many draft tokens the player has, for `questSpendToken`." },
+        "places": { "$ref": "#/$defs/questPlaces", "description": "How many tournaments the player finished first, second, third and fourth." },
+        "deck": { "type": "string", "description": "The name of the deck the player plays with. Left out when none is chosen." },
+        "decks": { "type": "array", "items": { "$ref": "#/$defs/questDeckInfo" }, "description": "The quest's decks." },
+        "matchLength": { "type": "integer", "description": "Each match is the best of this many games." },
+        "loadout": {
+          "description": "A Fantasy quest's plant, pet, match length and zeppelin. `questLoadout` changes them.",
+          "type": "object",
+          "properties": {
+            "plantOwned": { "type": "boolean", "description": "The player has a plant." },
+            "plant": { "type": "boolean", "description": "The plant starts each match on the battlefield." },
+            "pets": { "type": "array", "items": { "type": "string" }, "description": "The pets the player has." },
+            "pet": { "type": "string", "description": "The pet that starts each match on the battlefield." },
+            "matchLengths": { "type": "array", "items": { "type": "integer" }, "description": "The match lengths the player can choose. 1 and 5 need a charm from the bazaar." },
+            "zeppelin": { "type": "integer", "description": "0: the player has no zeppelin. 1: it can fly. 2: it has flown, and can again after the next match." }
+          },
+          "required": ["plantOwned", "plant", "pets", "matchLengths", "zeppelin"]
+        },
+        "duels": { "type": "array", "items": { "$ref": "#/$defs/questDuel" }, "description": "The duels on offer." },
+        "challenges": { "type": "array", "items": { "$ref": "#/$defs/questChallenge" }, "description": "The challenges on offer. Only a Fantasy quest has any." }
+      },
+      "required": ["type", "active"],
+      "examples": [
+        {
+          "type": "quest",
+          "ref": 6,
+          "active": true,
+          "name": "My quest",
+          "rank": "Level 0 - Confused Wizard",
+          "level": 0,
+          "mode": "fantasy",
+          "commander": false,
+          "difficulty": 0,
+          "credits": 235,
+          "life": 15,
+          "wins": 0,
+          "losses": 1,
+          "streak": 0,
+          "bestStreak": 0,
+          "world": "Main world",
+          "challengeIn": 20,
+          "unlockTokens": 0,
+          "canUnlock": false,
+          "draftTokens": 0,
+          "places": [0, 0, 0, 0],
+          "deck": "Blue",
+          "decks": [{ "name": "Blue", "cards": 41 }],
+          "loadout": { "plantOwned": true, "plant": true, "pets": ["Wolf"], "pet": "Wolf", "matchLengths": [1, 3], "zeppelin": 1 },
+          "matchLength": 3,
+          "duels": [{ "i": 0, "title": "Cow", "difficulty": "easy", "description": "Red and green creatures", "opponentDeck": "Cow 1" }],
+          "challenges": [
+            {
+              "id": "8",
+              "title": "A Wolf in Sheep's Clothing",
+              "difficulty": "medium",
+              "description": "The local sheep farm is under attack by a pack of wolves.",
+              "opponentDeck": "quest8",
+              "credits": 200,
+              "aiLife": 25
+            }
+          ]
+        },
+        { "type": "quest", "active": false }
+      ]
+    },
+    "client.questDeck": {
+      "description": "Asks for one of the quest's decks, with the player's cards to build it from.",
+      "x-role": "admin",
+      "x-answer": "questDeck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The deck's name. Leave it out for a new deck." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "questDeck", "ref": 11, "name": "Blue" }]
+    },
+    "client.questSaveDeck": {
+      "description": "Saves a deck, and makes it the one the player plays with. `questDeck` answers it, then `quest` follows.\n\nA deck can hold each card as many times as the player owns it, over all its sections, and any number of Plains, Island, Swamp, Mountain, Forest and Wastes. Each card keeps a printing the player owns. Anything else gets the error `questFailed`. The quest's deck rules aren't checked here: `problem` says what is wrong.",
+      "x-role": "admin",
+      "x-answer": "questDeck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questSaveDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The deck's name. It can't have any of `\\ / : * ? \" < > |`. A deck that already has it is replaced."
+        },
+        "oldName": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The name the deck had. When it isn't `name`, the deck is renamed." },
+        "main": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/questDeckLine" }, "description": "The main deck. Empty when left out." },
+        "sideboard": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/questDeckLine" }, "description": "The sideboard." },
+        "commander": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/questDeckLine" }, "description": "The commander, or two that are partners." }
+      },
+      "required": ["type", "name"],
+      "examples": [
+        {
+          "type": "questSaveDeck",
+          "ref": 12,
+          "name": "Blue",
+          "oldName": "Blue",
+          "main": [{ "name": "Shock", "count": 2 }, { "name": "Island", "count": 20 }],
+          "sideboard": [],
+          "commander": []
+        }
+      ]
+    },
+    "client.questDeleteDeck": {
+      "description": "Deletes one of the quest's decks. The cards stay in the collection.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDeleteDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The deck's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "questDeleteDeck", "ref": 13, "name": "Blue" }]
+    },
+    "client.questSelectDeck": {
+      "description": "Chooses the deck that duels and challenges are played with.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questSelectDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The deck's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "questSelectDeck", "ref": 14, "name": "Blue" }]
+    },
+    "server.questDeck": {
+      "description": "One of the quest's decks, or an empty one, and everything the player can put in it.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "description": "The deck's name. A new deck has none." },
+        "sections": { "$ref": "#/$defs/questSections", "description": "The deck's cards." },
+        "problem": { "type": "string", "description": "Why the deck can't be played, to show." },
+        "commander": { "type": "boolean", "description": "The quest is played by Commander's rules, so the deck needs a commander." },
+        "pool": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/questCard" },
+          "description": "Every card the player owns, those in the deck included: an entry for each printing, with how many."
+        }
+      },
+      "required": ["type", "sections", "commander", "pool"],
+      "examples": [
+        {
+          "type": "questDeck",
+          "ref": 11,
+          "name": "Blue",
+          "sections": {
+            "Commander": [],
+            "Main": [
+              {
+                "name": "Island",
+                "set": "M20",
+                "art": 1,
+                "number": "265",
+                "img": "c:Island|M20|1",
+                "type": "Basic Land - Island",
+                "cost": "",
+                "text": "({T}: Add {U}.)",
+                "mv": 0,
+                "colors": "",
+                "identity": "U",
+                "group": "land",
+                "rarity": "BasicLand",
+                "count": 20
+              }
+            ],
+            "Sideboard": []
+          },
+          "problem": "should have at least 40 cards",
+          "commander": false,
+          "pool": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "count": 2
+            }
+          ]
+        }
+      ]
+    },
+    "client.questShop": {
+      "description": "Asks for the shop.",
+      "x-role": "admin",
+      "x-answer": "questShop",
+      "type": "object",
+      "properties": { "type": { "const": "questShop" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questShop", "ref": 15 }]
+    },
+    "client.questBuy": {
+      "description": "Buys from the shop. `questShop` answers it, then `quest` follows. A sealed product is opened at once, and its cards come first, as `questCards`. A deck's cards join the collection and the deck joins the quest's decks.\n\nForge asks before it sells a deck with cards it doesn't show. Gets the error `questCredits` when the player can't pay, and `questFailed` when something isn't there any more. Nothing is bought then.",
+      "x-role": "admin",
+      "x-answer": "questShop",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questBuy" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "items": { "type": "array", "minItems": 1, "maxItems": 5000, "items": { "$ref": "#/$defs/questItemCount" }, "description": "What to buy, from `shop`." }
+      },
+      "required": ["type", "items"],
+      "examples": [{ "type": "questBuy", "ref": 16, "items": [{ "key": "card|Shock|M20|1", "count": 1 }] }]
+    },
+    "client.questSell": {
+      "description": "Sells cards to the shop. `questShop` answers it, then `quest` follows. Gets the error `questFailed` for more than the player owns.",
+      "x-role": "admin",
+      "x-answer": "questShop",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questSell" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "items": { "type": "array", "minItems": 1, "maxItems": 5000, "items": { "$ref": "#/$defs/questItemCount" }, "description": "What to sell, from `owned`." }
+      },
+      "required": ["type", "items"],
+      "examples": [{ "type": "questSell", "ref": 17, "items": [{ "key": "card|Island|M20|1", "count": 4 }] }]
+    },
+    "client.questSellExtras": {
+      "description": "Sells every card beyond what a deck can use: more than four of most cards, or more than one in a Commander quest.",
+      "x-role": "admin",
+      "x-answer": "questShop",
+      "type": "object",
+      "properties": { "type": { "const": "questSellExtras" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questSellExtras", "ref": 18 }]
+    },
+    "client.questBazaar": {
+      "description": "Asks for the bazaar. Gets the error `questFailed` in a quest that isn't Fantasy, which has none.",
+      "x-role": "admin",
+      "x-answer": "questBazaar",
+      "type": "object",
+      "properties": { "type": { "const": "questBazaar" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questBazaar", "ref": 19 }]
+    },
+    "client.questBazaarBuy": {
+      "description": "Buys from the bazaar. `questBazaar` answers it, then `quest` follows. Gets the error `questCredits` when the player can't pay.",
+      "x-role": "admin",
+      "x-answer": "questBazaar",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questBazaarBuy" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "stall": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The stall's `name`." },
+        "i": { "type": "integer", "minimum": 0, "description": "The item's `i`." },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The item's `name`. With it, the purchase is refused when the stall has changed and something else is in that place."
+        }
+      },
+      "required": ["type", "stall", "i"],
+      "examples": [{ "type": "questBazaarBuy", "ref": 20, "stall": "Nursery", "i": 0, "name": "Plant" }]
+    },
+    "server.questShop": {
+      "description": "The shop: what it sells, and what it pays for the player's cards. The list to sell from is the player's whole collection.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questShop" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "credits": { "type": "integer", "description": "The player's credits." },
+        "sellPercent": { "type": "integer", "description": "The share of a card's value the shop pays, in percent." },
+        "sellLimit": { "type": "integer", "description": "The most the shop pays for one card. 2147483647 when there is no limit." },
+        "shop": { "type": "array", "items": { "$ref": "#/$defs/questItem" }, "description": "What the shop sells." },
+        "owned": { "type": "array", "items": { "$ref": "#/$defs/questItem" }, "description": "The player's cards." }
+      },
+      "required": ["type", "credits", "sellPercent", "sellLimit", "shop", "owned"],
+      "examples": [
+        {
+          "type": "questShop",
+          "ref": 15,
+          "credits": 235,
+          "sellPercent": 20,
+          "sellLimit": 1000,
+          "shop": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "key": "card|Shock|M20|1",
+              "kind": "card",
+              "count": 1,
+              "price": 6
+            },
+            {
+              "key": "booster|Core Set 2020 Booster Pack|M20",
+              "kind": "booster",
+              "name": "Core Set 2020 Booster Pack",
+              "set": "M20",
+              "description": "10 commons, 3 uncommons, 1 rare or mythic, 1 land",
+              "count": 1,
+              "price": 395
+            }
+          ],
+          "owned": [
+            {
+              "name": "Island",
+              "set": "M20",
+              "art": 1,
+              "number": "265",
+              "img": "c:Island|M20|1",
+              "type": "Basic Land - Island",
+              "cost": "",
+              "text": "({T}: Add {U}.)",
+              "mv": 0,
+              "colors": "",
+              "identity": "U",
+              "group": "land",
+              "rarity": "BasicLand",
+              "key": "card|Island|M20|1",
+              "kind": "card",
+              "count": 12,
+              "price": 1,
+              "decks": 1,
+              "new": true
+            }
+          ]
+        }
+      ]
+    },
+    "server.questCards": {
+      "description": "Cards to show the player outside a game: what was in a booster they bought, or a tournament's prizes. Nothing has to be answered.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questCards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "title": { "type": "string", "description": "A title, to show." },
+        "message": { "type": "string", "description": "A sentence, to show." },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/questCard" }, "description": "The cards." }
+      },
+      "required": ["type", "cards"],
+      "examples": [
+        {
+          "type": "questCards",
+          "title": "Core Set 2020 Booster Pack",
+          "message": "You have found the following cards inside:",
+          "cards": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "count": 1
+            }
+          ]
+        }
+      ]
+    },
+    "server.questBazaar": {
+      "description": "The bazaar of a Fantasy quest.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questBazaar" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "credits": { "type": "integer", "description": "The player's credits." },
+        "life": { "type": "integer", "description": "The life the player starts each match with." },
+        "stalls": { "type": "array", "items": { "$ref": "#/$defs/questStall" }, "description": "The stalls." }
+      },
+      "required": ["type", "credits", "life", "stalls"],
+      "examples": [
+        {
+          "type": "questBazaar",
+          "ref": 19,
+          "credits": 235,
+          "life": 15,
+          "stalls": [
+            {
+              "name": "Nursery",
+              "title": "Force of Nature Nursery",
+              "fluff": "Plants for every garden.",
+              "items": [{ "i": 0, "name": "Plant", "description": "A wall that starts each match with you.", "price": 100 }]
+            }
+          ]
+        }
+      ]
+    },
+    "client.questPlay": {
+      "description": "Starts a duel or a challenge, in place of the game being played. `started` and the game follow, and `questResult` after each game.\n\nThe player is in seat 0 with the chosen deck, or the challenge's own, and Forge's AI is in seat 1. The quest sets the life totals, the cards that start on the battlefield, the length of the match and whether it is played for ante.\n\nGets the error `questNoDeck` when no deck is chosen, `illegalDeck` when it breaks the quest's rules, and `questFailed` when the match isn't on offer any more. The rules are only checked while Forge's preference to enforce deck legality is on.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questPlay" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "type": "string", "enum": ["duel", "challenge"], "description": "Which list it is from." },
+        "i": { "type": "integer", "minimum": 0, "description": "A duel, which needs it: its `i` in the last `quest`." },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "A duel's `title`. With it, the duel is refused when the list has changed and another is in that place."
+        },
+        "id": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A challenge, which needs it: its `id`." },
+        "allowIllegal": { "type": "boolean", "description": "Play even if the deck breaks the rules." }
+      },
+      "required": ["type", "kind"],
+      "examples": [{ "type": "questPlay", "ref": 21, "kind": "duel", "i": 0, "title": "Cow" }, { "type": "questPlay", "kind": "challenge", "id": "8" }]
+    },
+    "client.questContinue": {
+      "description": "Plays the next game of the match, after a `questResult` with `canContinue`. `started`, `seats` and the game follow. Gets the error `questFailed` when there is no next game.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "questContinue" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questContinue", "ref": 22 }]
+    },
+    "client.questQuit": {
+      "description": "Gives up the match between two of its games, after a `questResult` with `canContinue`. It counts as lost, and in a tournament the opponent goes on. `quest` answers it, and `questDrafts` follows when the match was a tournament's. Gets the error `questFailed` when there is no match to give up.",
+      "x-role": "admin",
+      "x-answer": "quest",
+      "type": "object",
+      "properties": { "type": { "const": "questQuit" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questQuit", "ref": 23 }]
+    },
+    "server.questResult": {
+      "description": "How a game of a quest's match went, and what it gave. Everyone at the table gets it, after the game's `gameOver`. Forge can ask about a prize first.\n\nOnce the match is over its win or loss has been saved.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questResult" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "game": { "type": "string", "description": "The game's id." },
+        "kind": { "type": "string", "enum": ["duel", "challenge", "draft"], "description": "What the match is from. `draft` is a tournament." },
+        "title": { "type": "string", "description": "The name of the duel, challenge or tournament." },
+        "opponent": { "type": "string", "description": "The opponent's name." },
+        "won": { "type": "boolean", "description": "The player won this game." },
+        "matchOver": { "type": "boolean", "description": "The match is over." },
+        "matchWon": { "type": "boolean", "description": "The player won the match. There once it is over." },
+        "games": { "type": "integer", "description": "How many of the match's games have been played." },
+        "canContinue": { "type": "boolean", "description": "The match has another game. `questContinue` plays it, and `questQuit` gives the match up." },
+        "credits": { "type": "integer", "description": "The player's credits now." },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "title": { "type": "string", "description": "A title." }, "text": { "type": "string", "description": "The text." } },
+            "required": ["text"]
+          },
+          "description": "What Forge says about the result and the rewards, to show. A tournament's matches have none."
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "description": "What the cards are." },
+              "cards": { "type": "array", "items": { "$ref": "#/$defs/questCard" }, "description": "The cards." }
+            },
+            "required": ["title", "cards"]
+          },
+          "description": "The cards won, or lost as ante. A tournament's matches have none."
+        },
+        "draft": { "const": true, "description": "The match is a tournament's." },
+        "matchesLeft": { "type": "boolean", "description": "A tournament: the player has another match to play." }
+      },
+      "required": ["type", "game", "kind", "title", "opponent", "won", "matchOver", "games", "canContinue"],
+      "examples": [
+        {
+          "type": "questResult",
+          "game": "20261125-143012-4",
+          "kind": "duel",
+          "title": "Cow",
+          "opponent": "Cow",
+          "won": false,
+          "matchOver": true,
+          "matchWon": false,
+          "games": 2,
+          "canContinue": false,
+          "credits": 114,
+          "messages": [{ "title": "Gameplay Results", "text": "You lose! You have lost 15 credits." }],
+          "cards": []
+        },
+        {
+          "type": "questResult",
+          "game": "20261125-143012-7",
+          "kind": "draft",
+          "title": "Core Set 2020",
+          "opponent": "Ann",
+          "won": true,
+          "matchOver": true,
+          "matchWon": true,
+          "games": 2,
+          "canContinue": false,
+          "credits": 1900,
+          "draft": true,
+          "matchesLeft": true
+        }
+      ]
+    },
+    "client.questDrafts": {
+      "description": "Asks for the quest's tournaments. A tournament is a booster draft with seven AI players, then up to three rounds of matches against them.",
+      "x-role": "admin",
+      "x-answer": "questDrafts",
+      "type": "object",
+      "properties": { "type": { "const": "questDrafts" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questDrafts", "ref": 24 }]
+    },
+    "client.questDraftJoin": {
+      "description": "Pays for a tournament and drafts. Each pick comes as a `draft`, answered with `draftPick`. After the last one, `limitedEvent` with the kind `questDraft` and `new` true has the cards, and `questDrafts` follows. Build the deck with `saveLimited` and that kind, then send `questDraftStart`.\n\n`cancelSetup` stops the draft and gives the credits back, and `questDrafts` follows. Any other draft that is going on stops. Gets the error `questCredits` when the player can't pay.",
+      "x-role": "admin",
+      "x-answer": "draft",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDraftJoin" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "i": { "type": "integer", "minimum": 0, "description": "The tournament's `i` in `events`." }
+      },
+      "required": ["type", "i"],
+      "examples": [{ "type": "questDraftJoin", "ref": 25, "i": 0 }]
+    },
+    "client.questDraftStart": {
+      "description": "Starts the tournament, once its deck is built. Gets the error `illegalDeck` when the deck breaks the rules of a limited deck, which is only checked while Forge's preference to enforce deck legality is on.",
+      "x-role": "admin",
+      "x-answer": "questDrafts",
+      "type": "object",
+      "properties": { "type": { "const": "questDraftStart" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questDraftStart", "ref": 26 }]
+    },
+    "client.questDraftNext": {
+      "description": "Starts the player's next match in the tournament, a best of three. Forge decides the matches between AI players that come before it. `questDrafts` answers it, then `started` and the game follow.\n\nGets the error `illegalDeck` when the deck breaks the rules and Forge's preference to enforce deck legality is on, and `questFailed` when the tournament hasn't started. When the player has no match left, the error `questNoMatch` follows `questDrafts`.",
+      "x-role": "admin",
+      "x-answer": "questDrafts",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDraftNext" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "allowIllegal": { "type": "boolean", "description": "Play even if the deck breaks the rules." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "questDraftNext", "ref": 27 }]
+    },
+    "client.questDraftLeave": {
+      "description": "Leaves the tournament, or takes its prizes once the player has no match left. Forge asks first when there is something to lose. Prize cards come as `questCards`. `questDrafts` answers it, then `quest` follows.",
+      "x-role": "admin",
+      "x-answer": "questDrafts",
+      "type": "object",
+      "properties": { "type": { "const": "questDraftLeave" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questDraftLeave", "ref": 28 }]
+    },
+    "client.questSpendToken": {
+      "description": "Spends a draft token on a tournament of the player's choice. Forge asks which one first.",
+      "x-role": "admin",
+      "x-answer": "questDrafts",
+      "type": "object",
+      "properties": { "type": { "const": "questSpendToken" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "questSpendToken", "ref": 29 }]
+    },
+    "server.questDrafts": {
+      "description": "The quest's tournaments.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "questDrafts" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "mode": {
+          "type": "string",
+          "enum": ["empty", "select", "prepare", "active"],
+          "description": "`empty`: none is on offer. `select`: join one of `events`. `prepare`: the draft is done, so build the deck and start. `active`: the matches are being played."
+        },
+        "credits": { "type": "integer", "description": "The player's credits." },
+        "tokens": { "type": "integer", "description": "How many draft tokens the player has." },
+        "places": { "$ref": "#/$defs/questPlaces", "description": "How many tournaments the player finished first, second, third and fourth." },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "i": { "type": "integer", "description": "Its place in the list, for `questDraftJoin`." },
+              "title": { "type": "string", "description": "Its name." },
+              "fee": { "type": "integer", "description": "What it costs to join, in credits." },
+              "block": { "type": "string", "description": "The block or set it is drafted from." },
+              "age": { "type": "integer", "description": "How many more wins it stays on offer for." },
+              "boosters": { "type": "string", "description": "The boosters each player opens, to show." },
+              "canAfford": { "type": "boolean", "description": "The player has the credits." }
+            },
+            "required": ["i", "title", "fee", "block", "age", "boosters", "canAfford"]
+          },
+          "description": "The tournaments on offer."
+        },
+        "current": {
+          "description": "The tournament the player is in. There with the modes `prepare` and `active`.",
+          "type": "object",
+          "properties": {
+            "title": { "type": "string", "description": "Its name." },
+            "started": { "type": "boolean", "description": "The matches have started." },
+            "standings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "who": { "type": "string", "enum": ["you", "ai", "undetermined"], "description": "The player, an AI player, or no one yet." },
+                  "name": { "type": "string", "description": "The player's name. Left out while there is no one." }
+                },
+                "required": ["who"]
+              },
+              "description": "The bracket, always fifteen places: the eight players in the pairs of the first round (0 against 1, 2 against 3 and so on), then the four who won that round, the two who won the next, and the winner."
+            },
+            "matchesLeft": { "type": "boolean", "description": "The player has another match to play. There once it has started." },
+            "nextRound": { "type": "integer", "description": "The round of the next match, 1 to 3. Left out when all have been played." },
+            "placement": { "type": "integer", "description": "The player's place, 1 to 4. There once the player has no match left." },
+            "deck": { "type": "integer", "description": "How many cards are in the player's main deck." },
+            "problem": { "type": "string", "description": "Why the deck can't be played, to show." }
+          },
+          "required": ["title", "started", "standings"]
+        }
+      },
+      "required": ["type", "mode", "credits", "tokens", "places", "events"],
+      "examples": [
+        {
+          "type": "questDrafts",
+          "ref": 24,
+          "mode": "active",
+          "credits": 1900,
+          "tokens": 0,
+          "places": [0, 0, 0, 0],
+          "events": [
+            {
+              "i": 0,
+              "title": "Core Set 2020",
+              "fee": 1777,
+              "block": "Core Set 2020",
+              "age": 15,
+              "boosters": "Core Set 2020 | Core Set 2020 | Core Set 2020",
+              "canAfford": true
+            }
+          ],
+          "current": {
+            "title": "Core Set 2020",
+            "started": true,
+            "standings": [
+              { "who": "you", "name": "Ann" },
+              { "who": "ai", "name": "Bea" },
+              { "who": "ai", "name": "Cal" },
+              { "who": "ai", "name": "Dov" },
+              { "who": "ai", "name": "Eve" },
+              { "who": "ai", "name": "Fay" },
+              { "who": "ai", "name": "Gus" },
+              { "who": "ai", "name": "Hal" },
+              { "who": "undetermined" },
+              { "who": "undetermined" },
+              { "who": "undetermined" },
+              { "who": "undetermined" },
+              { "who": "undetermined" },
+              { "who": "undetermined" },
+              { "who": "undetermined" }
+            ],
+            "matchesLeft": true,
+            "nextRound": 1,
+            "deck": 40
+          }
+        }
+      ]
+    }
+  }
+}

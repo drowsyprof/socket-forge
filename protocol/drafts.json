@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Drafts and boosters",
+  "description": "Opening boosters, and drafting together in a lobby. (Drafting alone against Forge's AI is a limited event.)\n\n**A draft in a lobby.**\n\n1. The leader sets `setup.kind` to `draft` and `setup.draft` to one of the `draftChoices`. A seat for Forge's AI drafts too. Nobody needs a deck. Everyone sends `ready`, and the leader sends `startGame`.\n2. Each player gets `draftPack` with the pack in front of them, and answers with `pickCard`. It comes again when another pack arrives. Nobody waits for the whole table, so packs can queue up at a slow drafter: the lobby's seats say how many, as `packs`.\n3. After the last pick Forge builds everyone a deck from what they picked, and each player gets `draftedDeck` with all their cards. The lobby is back in `setup`, with the mode `draft` or `commanderDraft`.\n4. A player who wants another deck sends `chooseDeck` with one made of the cards they drafted and any number of basic lands. What they leave out becomes the sideboard.\n5. The leader starts games as usual. A game has at most six players: close the other seats, or set `kind` to `tournament` so that everyone plays.\n\nWhat was drafted is there until the leader changes the mode or the lobby closes. It isn't saved among the limited events.\n\n**Time.** With two or more players each pick has a time limit (`pickSeconds`), and when it runs out the pack's first card is taken. A player who loses their connection has `graceSeconds` to come back. After that their first cards are taken until they do. When someone leaves the lobby, that goes on for the rest of the draft, and Forge's AI plays their deck.\n\nSets with their own rules for drafting (Conspiracy) aren't offered, and cards that change how a draft works are taken out of every pack.",
+  "$defs": {
+    "draftBlock": {
+      "type": "object",
+      "description": "A block or set that can be drafted.",
+      "properties": {
+        "name": { "type": "string", "description": "Its name, which is the `product` to start it with." },
+        "packs": { "type": "integer", "description": "How many packs each drafter opens." },
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "description": "Its code, for `packs` in the setup." },
+              "name": { "type": "string", "description": "Its name. A special booster of a block has its code here." },
+              "icon": { "type": "string", "description": "Scryfall's code for the set, for its symbol. Left out for a special booster." },
+              "pack": { "type": "string", "description": "The URL of a picture of its booster, on this server. Left out when Forge has none." }
+            },
+            "required": ["code", "name"]
+          },
+          "description": "The sets a pack can be from, in Forge's order."
+        },
+        "combos": { "type": "array", "items": { "type": "string" }, "description": "When it has this, the packs must be one of these, such as `HOU/AKH/AKH`. Otherwise each pack can be any of `sets`." },
+        "date": { "type": "string", "description": "The day its newest set came out, as `2017-07-14`." },
+        "kind": { "type": "string", "description": "What kind of set the first one is, such as `CORE`, `EXPANSION`, `DRAFT`, `REPRINT` or `ONLINE`." },
+        "icon": { "type": "string", "description": "Scryfall's code for its first set, for the symbol." },
+        "pack": { "type": "string", "description": "The URL of a picture of its booster, on this server. Left out when Forge has none." },
+        "setPicks": { "enum": ["NEVER", "FIRST_PICK", "WHEN_POD_SIZE_IS_4", "ALWAYS"], "description": "A single set's own rule for how many cards are picked from a pack, as `picks` in the setup. `WHEN_POD_SIZE_IS_4` is `ALWAYS` with four drafters and else `NEVER`." }
+      },
+      "required": ["name", "packs", "sets"]
+    },
+    "client.draftChoices": {
+      "description": "Asks what can be drafted.",
+      "x-role": "player",
+      "x-answer": "draftChoices",
+      "type": "object",
+      "properties": { "type": { "const": "draftChoices" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "draftChoices", "ref": 1 }]
+    },
+    "server.draftChoices": {
+      "description": "What can be drafted, for each `pool` that has a choice.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draftChoices" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/draftBlock" }, "description": "Blocks and sets, for the pool `Block`." },
+        "fantasy": { "type": "array", "items": { "$ref": "#/$defs/draftBlock" }, "description": "Forge's fantasy blocks, for `FantasyBlock`." },
+        "cubes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "Its name, which is the `product`." },
+              "packs": { "type": "integer", "description": "How many packs each drafter opens." },
+              "players": { "type": "integer", "description": "How many drafters it is for. Left out when it doesn't say." },
+              "singleton": { "type": "boolean", "description": "`true` when it has only one of each card. Left out otherwise." }
+            },
+            "required": ["name", "packs"]
+          },
+          "description": "Forge's cubes and custom drafts, for `Custom`, by name."
+        },
+        "chaos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "Its name, which is the `product`." },
+              "tag": { "type": "string", "description": "Forge's short name for it." }
+            },
+            "required": ["name", "tag"]
+          },
+          "description": "Themes that mix sets, for `Chaos`."
+        },
+        "lastCube": { "type": "string", "description": "The id of the last cube that Forge got from CubeCobra, to suggest for `Import`. It can be empty." }
+      },
+      "required": ["type", "blocks", "fantasy", "cubes", "chaos", "lastCube"],
+      "examples": [
+        {
+          "type": "draftChoices",
+          "ref": 1,
+          "blocks": [
+            {
+              "name": "Amonkhet",
+              "packs": 3,
+              "sets": [{ "code": "HOU", "name": "Hour of Devastation", "icon": "hou" }, { "code": "AKH", "name": "Amonkhet", "icon": "akh" }],
+              "combos": ["HOU/AKH/AKH", "AKH/AKH/AKH"],
+              "date": "2017-07-14",
+              "kind": "EXPANSION",
+              "icon": "akh"
+            }
+          ],
+          "fantasy": [],
+          "cubes": [{ "name": "Vintage Cube", "packs": 3, "players": 8, "singleton": true }],
+          "chaos": [{ "name": "Ravnica", "tag": "RAV" }],
+          "lastCube": "thepaupercube"
+        }
+      ]
+    },
+    "client.boosterSets": {
+      "description": "Asks which sets have boosters to open.",
+      "x-role": "player",
+      "x-answer": "boosterSets",
+      "type": "object",
+      "properties": { "type": { "const": "boosterSets" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "boosterSets", "ref": 2 }]
+    },
+    "server.boosterSets": {
+      "description": "The sets that have boosters.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "boosterSets" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "description": "Forge's code for the set." },
+              "name": { "type": "string", "description": "Its name." },
+              "date": { "type": "string", "description": "The day it came out, as `2019-07-12`. Left out when Forge doesn't know." },
+              "type": { "type": "string", "description": "What kind of set it is, such as `CORE`, `EXPANSION`, `DRAFT`, `REPRINT` or `ONLINE`." },
+              "icon": { "type": "string", "description": "Scryfall's code for the set, for its symbol. Left out when Forge has none." },
+              "pack": { "type": "string", "description": "The URL of a picture of its booster, on this server. Left out when Forge has none." }
+            },
+            "required": ["code", "name", "type"]
+          },
+          "description": "The sets, newest first."
+        }
+      },
+      "required": ["type", "sets"],
+      "examples": [
+        {
+          "type": "boosterSets",
+          "ref": 2,
+          "sets": [{ "code": "M20", "name": "Core Set 2020", "date": "2019-07-12", "type": "CORE", "icon": "m20", "pack": "/img?key=b%3AM20_1.jpg" }]
+        }
+      ]
+    },
+    "client.openBoosters": {
+      "description": "Opens boosters of a set, as Forge makes them for a draft. The cards are only told, and not kept anywhere. A set without boosters gets the error `setupFailed`.",
+      "x-role": "player",
+      "x-answer": "boosters",
+      "type": "object",
+      "properties": {
+        "type": { "const": "openBoosters" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "set": { "type": "string", "maxLength": 50, "description": "The set's `code` in `boosterSets`." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 24, "description": "How many boosters. 1 when left out." }
+      },
+      "required": ["type", "set"],
+      "examples": [{ "type": "openBoosters", "ref": 3, "set": "M20", "count": 6 }]
+    },
+    "server.boosters": {
+      "description": "What was in the boosters.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "boosters" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "set": { "type": "string", "description": "The set's code." },
+        "setName": { "type": "string", "description": "Its name." },
+        "cards": { "type": "array", "items": { "$ref": "decks.json#/$defs/cardInfo" }, "description": "The cards of all of them in one list, one booster after another. Each has `i`, its place in the list." }
+      },
+      "required": ["type", "set", "setName", "cards"],
+      "examples": [
+        {
+          "type": "boosters",
+          "ref": 3,
+          "set": "M20",
+          "setName": "Core Set 2020",
+          "cards": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "i": 0
+            }
+          ]
+        }
+      ]
+    },
+    "draftSetup": {
+      "type": "object",
+      "description": "For the kind `draft`: what to draft and how. A change replaces all of it.",
+      "properties": {
+        "pool": { "enum": ["Full", "Block", "FantasyBlock", "Custom", "Chaos", "Import"], "description": "Where the cards come from. `Full`: every card. `Block`: a block or set. `FantasyBlock`: one of Forge's fantasy blocks. `Custom`: a cube or custom draft that Forge has. `Chaos`: a different set for each pack. `Import`: a cube from CubeCobra." },
+        "product": { "type": "string", "maxLength": 200, "description": "What to draft: the `name` in `draftChoices`, or a CubeCobra cube's id for `Import`. Needed for every pool but `Full`." },
+        "packs": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 50 }, "description": "For a block of several sets: the set of each pack, in the order they are opened, as many as its `packs`. Forge's first choice when left out." },
+        "picks": { "enum": ["NEVER", "FIRST_PICK", "ALWAYS", "SET"], "description": "How many cards are picked from a pack. `NEVER`: one. `FIRST_PICK`: two from the first pack of each round. `ALWAYS`: two from every pack. `SET`: what the set says, which is also the default." },
+        "pickSeconds": { "type": "integer", "minimum": 0, "maximum": 3600, "description": "How long someone has for a pick, 0 for no limit. 60 when left out. A player alone with Forge's AI has no limit." },
+        "graceSeconds": { "type": "integer", "minimum": 0, "maximum": 3600, "description": "How long to wait for someone whose connection drops, 0 for not at all. 120 when left out." }
+      },
+      "required": ["pool"]
+    },
+    "server.draftPack": {
+      "description": "Your draft as it stands: the pack to pick from, and your picks. It is sent when your next pack is there, after each pick and when you reconnect.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draftPack" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "lobbies.json#/$defs/lobbyId" },
+        "product": { "type": "string", "description": "What is being drafted, to show." },
+        "round": { "type": "integer", "description": "The round, from 1." },
+        "rounds": { "type": "integer", "description": "How many rounds there are." },
+        "pick": { "type": "integer", "description": "The pick you make now, counted from 1 in each round." },
+        "pass": { "enum": ["left", "right"], "description": "Which way packs go in this round: `left` to the next seat, `right` to the one before." },
+        "pack": { "type": "array", "items": { "$ref": "decks.json#/$defs/cardInfo" }, "description": "The cards to pick from. Empty while you wait for a pack." },
+        "seconds": { "type": "integer", "description": "How many seconds you have left for this pick. Left out when there is no limit." },
+        "picked": { "$ref": "decks.json#/$defs/deckCards", "description": "What you have picked, in `Sideboard`." }
+      },
+      "required": ["type", "lobby", "round", "rounds", "pick", "pass", "pack", "picked"],
+      "examples": [{ "type": "draftPack", "lobby": "L1", "product": "Core Set 2020 (M20)", "round": 1, "rounds": 3, "pick": 1, "pass": "left", "seconds": 60, "pack": [{"name": "Shock", "set": "M20", "art": 1, "number": "160", "img": "c:Shock|M20|1", "type": "Instant", "cost": "{R}", "text": "Shock deals 2 damage to any target.", "mv": 1, "colors": "R", "identity": "R", "group": "instant", "rarity": "Common"}], "picked": { "Commander": [], "Main": [], "Sideboard": [] } }]
+    },
+    "client.pickCard": {
+      "description": "Picks a card from the pack in `draftPack`. The error is `latePick` when that pick is no longer yours to make, because the time ran out or you made it already, and `noGame` when you aren't drafting.",
+      "x-role": "player", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pickCard" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "round": { "type": "integer", "minimum": 1, "description": "The `round` of the `draftPack` you answer." },
+        "pick": { "type": "integer", "minimum": 1, "description": "Its `pick`." },
+        "index": { "type": "integer", "minimum": 0, "description": "The card, by its place in `pack`, from 0." }
+      },
+      "required": ["type", "round", "pick", "index"],
+      "examples": [{ "type": "pickCard", "ref": 8, "round": 1, "pick": 1, "index": 4 }]
+    },
+    "server.draftedDeck": {
+      "description": "The cards you drafted and the deck you have from them. It is sent after the draft, when you change the deck with `chooseDeck` and when you reconnect.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draftedDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "lobbies.json#/$defs/lobbyId" },
+        "name": { "type": "string", "description": "The deck's name." },
+        "sections": { "$ref": "decks.json#/$defs/deckCards", "description": "The deck in `Main` (and `Commander`), and the rest of your picks in `Sideboard`." },
+        "mainMin": { "type": "integer", "description": "The fewest cards the main deck can have: 40, or 59 in a Commander draft." },
+        "commanders": { "type": "array", "items": { "$ref": "decks.json#/$defs/cardInfo" }, "description": "Only in a Commander draft: the cards that can be the commander. One with `free` can be taken without drafting it, and one with `partners` can be paired with those." },
+        "problem": { "type": "string", "description": "Why the deck can't be played yet, to show." }
+      },
+      "required": ["type", "lobby", "name", "sections", "mainMin"],
+      "examples": [{ "type": "draftedDeck", "lobby": "L1", "name": "Ann's draft", "mainMin": 40, "problem": "too few cards", "sections": { "Commander": [], "Main": [], "Sideboard": [{"name": "Shock", "set": "M20", "art": 1, "number": "160", "img": "c:Shock|M20|1", "type": "Instant", "cost": "{R}", "text": "Shock deals 2 damage to any target.", "mv": 1, "colors": "R", "identity": "R", "group": "instant", "rarity": "Common", "count": 1}] } }]
+    }
+  }
+}

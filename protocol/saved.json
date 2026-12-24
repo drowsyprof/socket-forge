@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Saved games",
+  "description": "The server saves every game it plays at a table, to step through later: its players and decks, every board with all cards shown, its result and Forge's game log. The setting `savedGames` says how many it keeps. The oldest go first, and with 0 it saves none. Games that Forge's AIs play each other out of sight aren't saved.\n\nThe admin sees every saved game. Another player sees the games they played or watched since the server last started, because the server doesn't know its players again after a restart. Nobody sees them while their own lobby is playing, as they show hands and decks: the error is `lobbyPlaying` until the match, draft or tournament is over.",
+  "$defs": {
+    "deckList": {
+      "type": "object",
+      "description": "A deck's cards, by section: `Main`, `Sideboard`, `Commander` and Forge's others.",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "object", "properties": { "name": { "type": "string" }, "set": { "type": "string" }, "count": { "type": "integer" } }, "required": ["name", "count"] }
+      }
+    },
+    "savedSeat": {
+      "type": "object",
+      "description": "Someone who played a saved game.",
+      "properties": {
+        "seat": { "type": "integer", "description": "Their seat in the game." },
+        "name": { "type": "string" },
+        "player": { "enum": ["human", "ai"], "description": "`ai` is Forge's AI." },
+        "deck": { "type": "string", "description": "Their deck's name." },
+        "aiProfile": { "type": "string" },
+        "data": { "$ref": "games.json#/$defs/seatData" },
+        "team": { "type": "integer" },
+        "cards": { "$ref": "#/$defs/deckList", "description": "Their deck as they played it. Only in `savedGame`." }
+      },
+      "required": ["seat", "player"]
+    },
+    "gameResult": {
+      "type": "object",
+      "description": "How a game ended.",
+      "properties": {
+        "winner": { "type": ["string", "null"], "description": "The winner's name, or null." },
+        "turn": { "type": "integer", "description": "The turn it ended in." },
+        "draw": { "type": "boolean" },
+        "winningTeam": { "type": "integer" }
+      }
+    },
+    "savedGameInfo": {
+      "type": "object",
+      "description": "A saved game, without its boards.",
+      "properties": {
+        "game": { "$ref": "games.json#/$defs/game" },
+        "started": { "type": "integer", "description": "When it started, in milliseconds since 1970." },
+        "ended": { "type": "integer", "description": "When it ended." },
+        "mode": { "type": "string", "description": "`constructed`, or its kind of Commander." },
+        "format": { "type": "string", "description": "The code of its format, when it has one (Decks)." },
+        "twoHeadedGiant": { "const": true },
+        "variants": { "type": "array", "items": { "type": "string" }, "description": "Its variants (Starting games)." },
+        "puzzle": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "description": "The puzzle it was." },
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/savedSeat" }, "description": "Who played it." },
+        "result": { "$ref": "#/$defs/gameResult" },
+        "boards": { "type": "integer", "description": "How many boards were saved." }
+      },
+      "required": ["game", "started", "ended", "mode", "seats", "result", "boards"]
+    },
+    "client.listSavedGames": {
+      "description": "Asks for the saved games that you may see.",
+      "x-role": "player", "x-answer": "savedGames",
+      "type": "object",
+      "properties": { "type": { "const": "listSavedGames" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listSavedGames", "ref": 2 }]
+    },
+    "server.savedGames": {
+      "description": "The saved games, the newest first.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "savedGames" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "games": { "type": "array", "items": { "$ref": "#/$defs/savedGameInfo" }, "description": "The games." }
+      },
+      "required": ["type", "games"],
+      "examples": [{ "type": "savedGames", "ref": 2, "games": [{ "game": "20261125-143012-0003", "started": 1798131600000, "ended": 1798132200000, "mode": "constructed", "seats": [{ "seat": 0, "name": "Ann", "player": "human", "deck": "Burn" }], "result": { "winner": "Ann", "turn": 7, "draw": false }, "boards": 212 }] }]
+    },
+    "client.getSavedGame": {
+      "description": "Asks for one saved game, with its decks and log. The error is `noGame` when there is none with this id, or not for you.",
+      "x-role": "player", "x-answer": "savedGame",
+      "type": "object",
+      "properties": { "type": { "const": "getSavedGame" }, "ref": { "$ref": "common.json#/$defs/ref" }, "game": { "$ref": "games.json#/$defs/game" } },
+      "required": ["type", "game"],
+      "examples": [{ "type": "getSavedGame", "ref": 3, "game": "20261125-143012-0003" }]
+    },
+    "server.savedGame": {
+      "description": "One saved game. Ask for its boards with `getBoards`.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "savedGame" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "info": { "$ref": "#/$defs/savedGameInfo", "description": "The game, with each seat's `cards`." },
+        "log": { "type": "array", "items": { "type": "string" }, "description": "Forge's game log, oldest line first. A board's `logLength` says how much of it had happened." }
+      },
+      "required": ["type", "info", "log"],
+      "examples": [{ "type": "savedGame", "ref": 3, "info": { "game": "20261125-143012-0003", "started": 1798131600000, "ended": 1798132200000, "mode": "constructed", "seats": [{ "seat": 0, "name": "Ann", "player": "human", "deck": "Burn" }], "result": { "winner": "Ann", "turn": 7, "draw": false }, "boards": 212 }, "log": ["Ann cast Lightning Bolt."] }]
+    },
+    "client.getBoards": {
+      "description": "Asks for some of a saved game's boards. The answer has fewer than you asked for at the end of the game.",
+      "x-role": "player", "x-answer": "boards",
+      "type": "object",
+      "properties": {
+        "type": { "const": "getBoards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "game": { "$ref": "games.json#/$defs/game" },
+        "from": { "type": "integer", "minimum": 0, "description": "The first board to get, from 0." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 50, "description": "How many. 20 unless given." }
+      },
+      "required": ["type", "game", "from"],
+      "examples": [{ "type": "getBoards", "ref": 4, "game": "20261125-143012-0003", "from": 0 }]
+    },
+    "server.boards": {
+      "description": "Boards of a saved game, one for each time something changed.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "boards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "game": { "$ref": "games.json#/$defs/game" },
+        "from": { "type": "integer", "description": "Which board the first one is." },
+        "boards": { "type": "array", "items": { "$ref": "playing.json#/$defs/board" }, "description": "The boards, with every card shown. A board's `log` has the newest six lines." }
+      },
+      "required": ["type", "game", "from", "boards"],
+      "examples": [{ "type": "boards", "ref": 4, "game": "20261125-143012-0003", "from": 0, "boards": [{ "turn": 1, "phase": "MAIN1", "activePlayer": 1, "activeTeam": [1], "gameOver": false, "mulligan": false, "players": [], "stack": [], "combat": { "attackers": [] }, "log": [], "logLength": 0 }] }]
+    },
+    "client.deleteSavedGame": {
+      "description": "Deletes a saved game for good. The error is `noGame` when there is none with this id.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "deleteSavedGame" }, "ref": { "$ref": "common.json#/$defs/ref" }, "game": { "$ref": "games.json#/$defs/game" } },
+      "required": ["type", "game"],
+      "examples": [{ "type": "deleteSavedGame", "ref": 5, "game": "20261125-143012-0003" }]
+    }
+  }
+}

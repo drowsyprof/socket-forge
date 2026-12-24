@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Adventure",
+  "description": "Adventure is Forge's role-playing mode: a map to walk, with duels on the way. It runs in a program of its own, with a Socket Forge of its own inside, on another port of the same computer. A frontend shows that program's screen, sends it the mouse and the keys, and plays the duels itself.\n\n**Starting it.** Send `startAdventure` to a server whose `welcome` has `startsAdventure`, and wait for `adventure` with the state `ready`. Then connect to the `port` it gives, as to any Socket Forge. Its `welcome` has `host` `adventure`, and `adventureScreen` when it streams its screen. It stops when the server that started it does.\n\nThat second server plays only Adventure's duels. Its deck list is empty, and starting any other game there gets the error `setupFailed`. While it is still loading, `welcome` leaves out what it can't know yet, and there are no card pictures.\n\n**The screen.** `GET /adventure/screen` on Adventure's server is its window as a video that an `img` element can show (MJPEG, `multipart/x-mixed-replace`), at up to 30 frames a second and at most 1600 pixels wide. Close it when it isn't visible: nothing is drawn while nobody watches. What a person does with the mouse and the keyboard goes back as `adventureInput`.\n\n**Duels.** When a duel begins, Adventure's server sends `started` and then the game, as for any other game. After it, the player goes back to the map by themselves. In a match of several games, send `nextGame` when the player is ready for the next.\n\nA duel has the pictures that Adventure would show: the `background` of its state and each player's `avatar` are URLs at `GET /adventure/art`. The background is a JPEG or a PNG. The avatars are small PNGs, so scale them without smoothing. Each URL is for one duel only, so browsers can keep the picture, and when the next duel starts the old ones may be gone (`404`).\n\n**Saves.** The decks in Adventure's saves can be played and edited outside it: see campaign decks under [Decks](#decks). To change one, close Adventure first with `closeAdventure`.",
+  "$defs": {
+    "client.startAdventure": {
+      "description": "Starts Adventure, or finds the one that is already running. The first start can take minutes. A server that can't start Adventure answers with the error `noAdventure`.",
+      "x-role": "admin",
+      "x-answer": "adventure",
+      "type": "object",
+      "properties": { "type": { "const": "startAdventure" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "startAdventure", "ref": 1 }]
+    },
+    "server.adventure": {
+      "description": "How far starting Adventure is. The answer to `startAdventure` is `starting`, or `ready` at once when it was running already, or `failed`. After `starting` comes `ready` or `failed`.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "adventure" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "state": { "enum": ["starting", "ready", "failed"], "description": "`starting`: it isn't listening yet. `ready`: connect to it on `port`. `failed`: it didn't start, or stopped, or wasn't ready after 15 minutes." },
+        "port": { "type": "integer", "description": "The port Adventure's server is on, on the same computer." },
+        "message": { "type": "string", "description": "With `failed`: why, for a person." }
+      },
+      "required": ["type", "state", "port"],
+      "examples": [{ "type": "adventure", "ref": 1, "state": "starting", "port": 7272 }, { "type": "adventure", "state": "ready", "port": 7272 }]
+    },
+    "client.closeAdventure": {
+      "description": "Has the Adventure that is running save its game and quit, so that its decks can be changed. Send it to the server that started Adventure. The answer comes once Adventure is gone, which can take a while, or at once when none was running. Every connection then gets `decks`, and `getDeck` has a campaign deck's new `version`.\n\nErrors: `adventureBusy` during a duel, when Adventure can't save. `adventureUnreachable` when it doesn't answer, so the player has to close it. `failed` when it couldn't save. `adventureOpen` when it saved but is still closing, so try again in a moment.",
+      "x-role": "admin",
+      "x-answer": "adventureClosed",
+      "type": "object",
+      "properties": { "type": { "const": "closeAdventure" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "closeAdventure", "ref": 18 }]
+    },
+    "server.adventureClosed": {
+      "description": "Adventure has saved and quit, or wasn't running.",
+      "type": "object",
+      "properties": { "type": { "const": "adventureClosed" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "adventureClosed", "ref": 18 }]
+    },
+    "client.adventureInput": {
+      "description": "Something the player did on Adventure's screen. Send it to Adventure's own server, when its `welcome` has `adventureScreen`. The fields are those of a browser's events, and which ones count depends on `kind`. It doesn't need a `ref`, and what it does shows on the screen.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "adventureInput" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "enum": ["move", "down", "up", "wheel", "key", "text", "focus"], "description": "`move`: the pointer moved. `down` and `up`: a mouse button. `wheel`: the mouse wheel. `key`: a key. `text`: text that was typed, for text fields. Send it besides the `key`. `focus`: your window got or lost the focus. Without it, Adventure is silent and ignores game controllers." },
+        "x": { "type": "number", "description": "With `move`, `down`, `up` and `wheel`: where the pointer is across the picture, from 0 at the left to 1 at the right. A value outside counts as the edge." },
+        "y": { "type": "number", "description": "The same down the picture, from 0 at the top to 1 at the bottom." },
+        "button": { "type": "integer", "minimum": 0, "maximum": 4, "description": "With `down` and `up`: `MouseEvent.button`. 0 is left, 1 middle, 2 right, 3 back and 4 forward. 0 when left out." },
+        "dx": { "type": "number", "description": "With `wheel`: `WheelEvent.deltaX` in pixels." },
+        "dy": { "type": "number", "description": "With `wheel`: `WheelEvent.deltaY` in pixels. A notch of the wheel is 100." },
+        "code": { "type": "string", "maxLength": 50, "description": "With `key`: `KeyboardEvent.code`, such as `KeyW`. One that Adventure has no use for is ignored." },
+        "action": { "enum": ["down", "up", "repeat"], "description": "With `key`: what the key did. `down` when left out." },
+        "text": { "type": "string", "maxLength": 1000, "description": "With `text`: what was typed. Control characters are left out." },
+        "focused": { "type": "boolean", "description": "With `focus`: whether your window has the focus now." },
+        "mods": {
+          "type": "object",
+          "description": "With `down`, `up` and `key`: which of these keys are held. One left out isn't.",
+          "properties": {
+            "shift": { "type": "boolean", "description": "Shift." },
+            "ctrl": { "type": "boolean", "description": "Ctrl." },
+            "alt": { "type": "boolean", "description": "Alt." },
+            "meta": { "type": "boolean", "description": "The Windows or Command key." }
+          }
+        }
+      },
+      "required": ["type", "kind"],
+      "examples": [
+        { "type": "adventureInput", "kind": "key", "code": "KeyW", "action": "down", "mods": { "shift": false, "ctrl": false, "alt": false, "meta": false } },
+        { "type": "adventureInput", "kind": "down", "x": 0.42, "y": 0.61, "button": 0 }
+      ]
+    }
+  }
+}

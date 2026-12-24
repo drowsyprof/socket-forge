@@ -1,0 +1,1071 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Decks",
+  "description": "Choosing, making and editing decks. `listDecks` gives the deck list and `getDeck` one deck with its cards. An editor asks `checkDeck` as the deck changes, and `saveDeck` when it is done.\n\nDecks are saved as Forge's own files, in Forge's own folders, so a deck made in Forge shows here and the other way round. There is a folder for each `kind`: `constructed`, `commander`, `brawl`, `oathbreaker` and `tinyleaders`. A saved deck's id is `mine:` and its path there, such as `mine:commander/Atraxa` or `mine:constructed/Old/Elves`. The ids of other decks can be opened and copied, but not saved over.\n\nRequests about decks that fail get the error `deckFailed`, with a message for a person, unless the request says otherwise. A server that runs inside Forge's Adventure has no decks to edit, and answers them all so.\n\n**Formats.** A format's code names it in `legal`, in `filter` and when starting a game. `brawl`, `oathbreaker`, `tinyleaders`, `duelcommander` and `predh` are for decks with a commander. `standard`, `pioneer`, `historic`, `modern`, `premodern`, `legacy`, `vintage` and `pauper` are for constructed decks. Forge decides what is legal in each.\n\n**The card list.** A frontend searches for cards itself, in the list at `GET /cards.json`. It is large, so keep it: it is compressed with gzip and has an `ETag`, and a request with that in `If-None-Match` gets `304` while the list is the same. The first request can take a while. The list is one object:\n\n| Field | |\n| --- | --- |\n| `editions` | Each of Forge's sets, as `[code, Scryfall's code]`. The second is empty when Forge has none. |\n| `types` | Every word of the type lines, in alphabetical order, to suggest while someone types. |\n| `cards` | Every card once, in its default printing, by name. Alchemy's rebalanced cards come last. |\n\nEach of its cards has the fields of `cardInfo` that describe a card, and these:\n\n| Field | |\n| --- | --- |\n| `q` | More to search by: the Oracle `text`, `power`, `toughness` and `loyalty` as numbers (`*` counts as 0, and they are left out for a card without them), `keywords` in small letters, and the `sets` and `rarities` of all its printings. |\n| `legal` | Where Forge allows it: kinds of deck by code (also `adventure`), and formats by Forge's name, such as `Modern`. |\n| `leads` | The kinds of deck it can be the commander of. |\n| `f` | Its facts, as `cardFacts`. |\n| `alchemy` | `true` for one of Alchemy's rebalanced cards, such as `A-Druid Class`. Leave these out of a search unless someone asks for them. Most have no picture. |\n\n**Pictures.** The `img` of a card or a token is the key of its picture, which is at `GET /img?key=` with the key encoded for a URL. See [Card images](#card-images).\n\n**Campaign decks.** The decks in this computer's Adventure saves are in the list too, with ids such as `campaign:Shandalar/1_save_slot/0`. They can be played like any other. To edit one, open it with `getDeck`, search in `campaignCards`, and save it with `saveCampaignDeck`.",
+  "$defs": {
+    "cardLine": {
+      "type": "object",
+      "description": "One printing of a card in a deck that a client sends.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name as Forge has it. Not its flavor name." },
+        "set": { "type": "string", "maxLength": 50, "description": "Forge's code for the set of the printing. Left out, or a set Forge has no such card in: Forge's default printing." },
+        "art": { "type": "integer", "minimum": 0, "description": "Which of the set's pictures of the card, from 1. Left out or 0: Forge's default one. It needs `set`." },
+        "count": { "type": "integer", "minimum": 1, "maximum": 999, "description": "How many copies." }
+      },
+      "required": ["name", "count"],
+      "examples": [{ "name": "Llanowar Elves", "set": "M19", "art": 1, "count": 4 }]
+    },
+    "sections": {
+      "type": "object",
+      "description": "A deck's cards as a client sends them. Any section can be left out, and no other section is allowed. The same card in two printings is two entries. A printing Forge doesn't have becomes another of the same card. A card Forge doesn't have is an error.",
+      "properties": {
+        "Commander": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/cardLine" }, "description": "Its commanders. An Oathbreaker deck has both the oathbreaker and its signature spell here." },
+        "Main": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/cardLine" }, "description": "The main deck, without the commanders." },
+        "Sideboard": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/cardLine" }, "description": "The sideboard." }
+      },
+      "examples": [{ "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] }]
+    },
+    "decklist": {
+      "type": "object",
+      "description": "A whole deck that a client sends, instead of the id of a listed one.",
+      "properties": {
+        "name": { "type": "string", "maxLength": 200, "description": "The deck's name." },
+        "sections": { "$ref": "#/$defs/sections", "description": "Its cards." },
+        "tags": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 400 }, "description": "The deck's Forge tags, which replace the ones it has. A tag can't be blank or hold a comma or a line break. What tags mean is up to you, but for one kind: `token:<script>=<set>|<number>` chooses the printing (`tokenPrintings`) that a game shows the deck's tokens of that kind in. Left out, a saved deck keeps its tags." },
+        "comment": { "type": ["string", "null"], "maxLength": 2000, "description": "The deck's Forge comment. `null` or empty clears it. Left out, a saved deck keeps its comment." },
+        "keyCards": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "Names of the cards that a deck list shows the deck by. The first one the deck plays is its `keyCard`. A name can't be blank or hold a `;`. An empty list clears them. Left out, a saved deck keeps its key cards." }
+      },
+      "required": ["sections"],
+      "examples": [{ "name": "Elves", "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] } }]
+    },
+    "cardInfo": {
+      "type": "object",
+      "description": "A printing of a card with what a deck editor shows of it. The last five fields are there only where they say.",
+      "properties": {
+        "name": { "type": "string", "description": "The card's real name, which is what decks use." },
+        "set": { "type": "string", "description": "Forge's code for the printing's set." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of this card it is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on it, for a printing with one, such as the Godzilla Series cards. Left out for others." },
+        "number": { "type": "string", "description": "Its collector number. Left out when Forge has none." },
+        "img": { "type": "string", "description": "The key of its picture, for `GET /img?key=`. Encode it for the URL." },
+        "type": { "type": "string", "description": "Its type line." },
+        "cost": { "type": "string", "description": "Its mana cost, such as `{2}{W}{U}`. Empty for a card with none." },
+        "text": { "type": "string", "description": "Its Oracle text, with both halves of a split card. Left out for a card with none. Show it where there is no picture." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`), or a planeswalker's starting loyalty (`4`). Left out for others." },
+        "mv": { "type": "integer", "description": "Its mana value." },
+        "colors": { "type": "string", "description": "Its colors, as letters from `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, as letters from `WUBRG`." },
+        "group": { "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"], "description": "Where a deck list puts it. A land that is also a creature is a `creature`. A card of several types is in the first that fits, in the order given here." },
+        "rarity": { "enum": ["BasicLand", "Common", "Uncommon", "Rare", "MythicRare", "Special", "Token", "Unknown"], "description": "The printing's rarity." },
+        "count": { "type": "integer", "description": "How many copies. Only in a deck." },
+        "main": { "type": "integer", "description": "How many of the copies are in the main deck. Only in the question between a match's games." },
+        "i": { "type": "integer", "description": "Its place in the pack or pile, from 0. Only in a pack." },
+        "setName": { "type": "string", "description": "The set's name. Only in `printings`." },
+        "released": { "type": "string", "description": "The day the set came out, as `2022-06-10`. Only in `printings`, and only when Forge knows it." }
+      },
+      "required": ["name", "set", "art", "img", "type", "cost", "mv", "colors", "identity", "group", "rarity"],
+      "examples": [
+        {
+          "name": "Llanowar Elves",
+          "set": "M19",
+          "art": 1,
+          "number": "314",
+          "img": "c:Llanowar Elves|M19|1",
+          "type": "Creature — Elf Druid",
+          "cost": "{G}",
+          "text": "{T}: Add {G}.",
+          "pt": "1/1",
+          "mv": 1,
+          "colors": "G",
+          "identity": "G",
+          "group": "creature",
+          "rarity": "Common"
+        }
+      ]
+    },
+    "deckCards": {
+      "type": "object",
+      "description": "A deck's cards as Socket Forge sends them. Every section is there, empty or not. Each card has its `count`, and the same card in two printings is two entries. You can send it back as `sections`: fields of the cards that aren't needed are ignored.",
+      "properties": {
+        "Commander": { "type": "array", "items": { "$ref": "#/$defs/cardInfo" }, "description": "Its commanders." },
+        "Main": { "type": "array", "items": { "$ref": "#/$defs/cardInfo" }, "description": "The main deck." },
+        "Sideboard": { "type": "array", "items": { "$ref": "#/$defs/cardInfo" }, "description": "The sideboard." }
+      },
+      "required": ["Commander", "Main", "Sideboard"]
+    },
+    "campaignInfo": {
+      "type": "object",
+      "description": "The Adventure save and character that a campaign deck belongs to.",
+      "properties": {
+        "save": { "type": "string", "description": "The save: its world and its file without `.sav`. It is the `campaign` of `campaignCards`." },
+        "index": { "type": "integer", "description": "The deck's slot in the save, from 0." },
+        "label": { "type": "string", "description": "The save for a person, such as `Slot 1 · Waste Map`." },
+        "character": { "type": "string", "description": "The character's name." },
+        "portrait": { "type": "string", "description": "The URL of the character's portrait, on this server. It is a PNG of 16 by 16 pixels, so scale it without smoothing." },
+        "version": { "type": "integer", "description": "Which version of the save this is. Send it back with `saveCampaignDeck`. Only in `deck` and `deckSaved`." },
+        "adventureOpen": { "type": "boolean", "description": "Whether the Adventure that Socket Forge started is running. The save can't be changed until it is closed (`closeAdventure`). Only in `deck` and `deckSaved`." },
+        "owned": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "How many of each card the character owns, by name. Only in `deck` and `deckSaved`." }
+      },
+      "required": ["save", "index", "label", "character", "portrait"]
+    },
+    "listedDeck": {
+      "type": "object",
+      "description": "A deck in the deck list.",
+      "properties": {
+        "id": { "type": "string", "description": "The deck's id, for `getDeck` and for starting a game with it. What it starts with says where the deck is from: `mine:` (saved on this computer), `campaign:` (an Adventure save), `precon:` and `commander:` (Forge's precons)." },
+        "name": { "type": "string", "description": "The deck's name." },
+        "source": { "type": "string", "description": "Where the deck is from, as a heading to group the list by: `My decks`, `Campaign`, `Forge precons` or `Forge Commander precons`." },
+        "format": { "enum": ["constructed", "commander"], "description": "`commander` for a deck with a commander or saved as a kind that has one, else `constructed`." },
+        "editable": { "type": "boolean", "description": "`true` for a deck saved on this computer, which can be saved over and deleted. Left out for others." },
+        "modified": { "type": "integer", "description": "When its file was last written, in milliseconds since 1970. Only for a deck saved on this computer." },
+        "campaign": { "$ref": "#/$defs/campaignInfo", "description": "The save and character it belongs to. Only for a campaign deck." },
+        "legal": { "type": "array", "items": { "type": "string" }, "description": "Codes of the formats it is legal in by Forge's own checks. The first is the deck's own kind when it meets that kind's rules: `constructed` (at least 60 cards, at most four copies) or `commander` (100 cards, its colors and ban list)." },
+        "formats": { "type": "array", "items": { "type": "string" }, "description": "What the deck is for: the kind it is saved as, else its `format`." },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "The deck's Forge tags, in alphabetical order." },
+        "colors": { "type": "string", "description": "The colors of its commanders and main deck, as letters from `WUBRG` in that order. Empty for a colorless deck." },
+        "cards": { "type": "integer", "description": "How many cards its main deck and commanders have together." },
+        "commanders": { "type": "array", "items": { "type": "string" }, "description": "Its commanders' names. Left out when it has none." },
+        "keyCard": {
+          "type": "object",
+          "description": "The card to show for the deck: the first of its own key cards that it plays, else its commander, else its costliest creature. Left out when there is nothing to choose.",
+          "properties": {
+            "name": { "type": "string", "description": "The card's name." },
+            "set": { "type": "string", "description": "Forge's code for the set of the printing the deck plays." }
+          },
+          "required": ["name", "set"]
+        }
+      },
+      "required": ["id", "name", "source", "format", "legal", "formats", "tags", "colors", "cards"]
+    },
+    "deckToken": {
+      "type": "object",
+      "description": "A token that a deck's cards make.",
+      "properties": {
+        "script": { "type": "string", "description": "Forge's name for the token, for `tokenPrintings`." },
+        "name": { "type": "string", "description": "Its name for a person." },
+        "img": { "type": "string", "description": "The key of its default picture, for `GET /img?key=`. Left out when there is none." }
+      },
+      "required": ["script", "name"]
+    },
+    "cardFacts": {
+      "type": "object",
+      "description": "Facts about a card, for a frontend with deck rules of its own. A fact that is false is left out.",
+      "properties": {
+        "creatureTypes": { "type": "array", "items": { "type": "string" }, "description": "A creature card's printed creature types. Left out for a card that isn't a creature." },
+        "creature": { "type": "boolean", "description": "A face of it can be a creature." },
+        "land": { "type": "boolean", "description": "It is a land." },
+        "legendary": { "type": "boolean", "description": "It is legendary." },
+        "basic": { "type": "boolean", "description": "It is a basic land." },
+        "equipment": { "type": "boolean", "description": "A face of it is an Equipment." },
+        "reconfigure": { "type": "boolean", "description": "It has reconfigure." },
+        "background": { "type": "boolean", "description": "It can be a Background commander." },
+        "partner": { "type": "boolean", "description": "It has partner." },
+        "partnerWith": { "type": "string", "description": "The card named by its \"partner with\"." },
+        "chooseBackground": { "type": "boolean", "description": "It has \"Choose a Background\"." },
+        "anyNumber": { "type": "boolean", "description": "A deck can have any number of it." },
+        "conspiracy": { "type": "boolean", "description": "It is a conspiracy." },
+        "ante": { "type": "boolean", "description": "Its text mentions ante." },
+        "legalInCommander": { "type": "boolean", "description": "Forge allows it in Commander." },
+        "printings": { "type": "array", "items": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": ["string", "integer"] } }, "description": "Each set and rarity it was printed at, as `[set, rarity, online]`: Forge's set code, a rarity letter (`L` basic land, `C`, `U`, `R`, `M`, `S` special) and `1` for a set that is only online, else `0`." },
+        "identity": { "type": "string", "description": "Its color identity, as letters from `WUBRG`. Left out in the card list, where the card itself has it." }
+      },
+      "required": ["printings"]
+    },
+    "deckFacts": {
+      "type": "object",
+      "description": "What Forge knows of a deck, for a frontend with formats or deck rules of its own. Forge's checks here are only Forge's.",
+      "properties": {
+        "id": { "type": "string", "description": "The listed deck's id. For a deck that isn't listed it is only a label." },
+        "hash": { "type": "string", "description": "Changes whenever the deck's facts do." },
+        "kind": { "enum": ["constructed", "commander"], "description": "`commander` for a deck with a commander or saved as a kind that has one." },
+        "folder": { "enum": ["constructed", "commander", "brawl", "oathbreaker", "tinyleaders"], "description": "The kind it is saved as. Only for a deck saved on this computer." },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "Its Forge tags." },
+        "checked": { "type": "array", "items": { "type": "string" }, "description": "Codes of what Forge checked it against: `constructed`, `commander` and every format code." },
+        "forge": { "type": "object", "additionalProperties": { "type": "string" }, "description": "What Forge found wrong, by code, as text for a person. A code in `checked` that isn't here passed." },
+        "cards": {
+          "type": "object",
+          "description": "Its cards by name.",
+          "properties": {
+            "Commander": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "description": "The card's name." },
+                  "count": { "type": "integer", "description": "How many copies, in any printing." }
+                },
+                "required": ["name", "count"]
+              },
+              "description": "Its commanders."
+            },
+            "Main": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "description": "The card's name." },
+                  "count": { "type": "integer", "description": "How many copies, in any printing." }
+                },
+                "required": ["name", "count"]
+              },
+              "description": "The main deck."
+            }
+          },
+          "required": ["Commander", "Main"]
+        },
+        "facts": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cardFacts" }, "description": "Facts about each of those cards, by name." }
+      },
+      "required": ["id", "hash", "kind", "tags", "checked", "forge", "cards", "facts"]
+    },
+    "deckLook": {
+      "type": "object",
+      "description": "What a deck list shows of a deck.",
+      "properties": {
+        "colors": { "type": "string", "description": "The colors of its commanders and main deck, as letters from `WUBRG` in that order. Empty for a colorless deck." },
+        "cards": { "type": "integer", "description": "How many cards its main deck and commanders have together." },
+        "commanders": { "type": "array", "items": { "type": "string" }, "description": "Its commanders' names. Left out when it has none." },
+        "keyCard": {
+          "type": "object",
+          "description": "The card to show for the deck: the first of its own key cards that it plays, else its commander, else its costliest creature. Left out when there is nothing to choose.",
+          "properties": {
+            "name": { "type": "string", "description": "The card's name." },
+            "set": { "type": "string", "description": "Forge's code for the set of the printing the deck plays." }
+          },
+          "required": ["name", "set"]
+        }
+      },
+      "required": ["colors", "cards"]
+    },
+    "client.listDecks": {
+      "description": "Asks for the deck list. A player who isn't the admin gets only Forge's precons, unless the server's setting `shareSavedDecks` is on.",
+      "x-role": "player",
+      "x-answer": "decks",
+      "type": "object",
+      "properties": { "type": { "const": "listDecks" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listDecks", "ref": 1 }]
+    },
+    "server.decks": {
+      "description": "The decks to choose from. Answers `listDecks`, and is sent again after a deck is saved or deleted, after Adventure is closed, and when the admin changes `shareSavedDecks`. Each connection gets the decks it may see. The decks saved on this computer come first, then campaign decks, then Forge's precons.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "decks" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "decks": { "type": "array", "items": { "$ref": "#/$defs/listedDeck" }, "description": "The decks, in the order to show them." }
+      },
+      "required": ["type", "decks"],
+      "examples": [
+        {
+          "type": "decks",
+          "ref": 1,
+          "decks": [
+            {
+              "id": "mine:constructed/Elves",
+              "name": "Elves",
+              "source": "My decks",
+              "format": "constructed",
+              "editable": true,
+              "modified": 1795770123000,
+              "legal": ["constructed", "pauper"],
+              "formats": ["constructed"],
+              "tags": [],
+              "colors": "G",
+              "cards": 60,
+              "keyCard": { "name": "Llanowar Elves", "set": "M19" }
+            },
+            {
+              "id": "commander:Abzan Armor [TDC] [2025]",
+              "name": "Abzan Armor [TDC] [2025]",
+              "source": "Forge Commander precons",
+              "format": "commander",
+              "legal": ["commander", "predh"],
+              "formats": ["commander"],
+              "tags": [],
+              "colors": "WBG",
+              "cards": 100,
+              "commanders": ["Felothar the Steadfast"],
+              "keyCard": { "name": "Felothar the Steadfast", "set": "TDC" }
+            }
+          ]
+        }
+      ]
+    },
+    "client.getDeck": {
+      "description": "Asks for a deck's cards: a listed deck by its `id`, or a deck of your own as `deck`, which is answered with everything Forge knows of its cards. Send one of the two. A player who isn't the admin can open only Forge's precons and decks sent as `deck`, unless the server's setting `shareSavedDecks` is on. Asking for another deck gets the error `notAllowed`. A deck that isn't there, or a card Forge doesn't have, gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "deck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "getDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "maxLength": 300, "description": "The deck's id in `decks`." },
+        "deck": { "$ref": "#/$defs/decklist", "description": "A deck of your own, instead of `id`." }
+      },
+      "required": ["type"],
+      "examples": [
+        { "type": "getDeck", "ref": 8, "id": "mine:constructed/Elves" },
+        {
+          "type": "getDeck",
+          "ref": 9,
+          "deck": {
+            "name": "Elves",
+            "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] },
+            "tags": ["tribal"]
+          }
+        }
+      ]
+    },
+    "server.deck": {
+      "description": "A deck and its cards.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "description": "Its id. Left out for a deck that was sent as `deck`." },
+        "name": { "type": "string", "description": "Its name." },
+        "source": { "type": "string", "description": "As in `decks`. Left out for a deck that was sent as `deck`." },
+        "kind": { "enum": ["constructed", "commander", "brawl", "oathbreaker", "tinyleaders", "draft", "adventure"], "description": "For a deck saved on this computer, the kind it is saved as. A campaign deck is `adventure`, or `commander` when it has a commander. Any other is `commander` or `constructed`." },
+        "editable": { "type": "boolean", "description": "Whether `saveDeck` can save over it. Any other deck can be copied: save it with its id in `from`. A campaign deck is saved with `saveCampaignDeck`." },
+        "formats": { "type": "array", "items": { "type": "string" }, "description": "What the deck is for, as in `decks`. Left out for a campaign deck." },
+        "tags": { "type": "array", "items": { "type": "string" }, "description": "Its Forge tags. Left out for a campaign deck." },
+        "comment": { "type": "string", "description": "Its Forge comment. Left out when it has none." },
+        "keyCards": { "type": "array", "items": { "type": "string" }, "description": "Names of its key cards. Left out for a campaign deck." },
+        "sections": { "$ref": "#/$defs/deckCards", "description": "Its cards." },
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/deckToken" }, "description": "The tokens its cards make. Left out for a campaign deck." },
+        "campaign": { "$ref": "#/$defs/campaignInfo", "description": "The save and character it belongs to. Only for a campaign deck." }
+      },
+      "required": ["type", "name", "kind", "editable", "sections"],
+      "examples": [
+        {
+          "type": "deck",
+          "ref": 8,
+          "id": "mine:constructed/Elves",
+          "name": "Elves",
+          "source": "My decks",
+          "kind": "constructed",
+          "editable": true,
+          "formats": ["constructed"],
+          "tags": [],
+          "keyCards": ["Llanowar Elves"],
+          "sections": {
+            "Commander": [],
+            "Main": [
+              {
+                "name": "Llanowar Elves",
+                "set": "M19",
+                "art": 1,
+                "number": "314",
+                "img": "c:Llanowar Elves|M19|1",
+                "type": "Creature — Elf Druid",
+                "cost": "{G}",
+                "text": "{T}: Add {G}.",
+                "pt": "1/1",
+                "mv": 1,
+                "colors": "G",
+                "identity": "G",
+                "group": "creature",
+                "rarity": "Common",
+                "count": 4
+              }
+            ],
+            "Sideboard": []
+          },
+          "tokens": []
+        },
+        {
+          "type": "deck",
+          "ref": 10,
+          "id": "campaign:Shandalar/1_save_slot/0",
+          "name": "Dwarf Gear",
+          "source": "Campaign",
+          "kind": "adventure",
+          "editable": false,
+          "sections": {
+            "Commander": [],
+            "Main": [
+              {
+                "name": "Llanowar Elves",
+                "set": "M19",
+                "art": 1,
+                "number": "314",
+                "img": "c:Llanowar Elves|M19|1",
+                "type": "Creature — Elf Druid",
+                "cost": "{G}",
+                "text": "{T}: Add {G}.",
+                "pt": "1/1",
+                "mv": 1,
+                "colors": "G",
+                "identity": "G",
+                "group": "creature",
+                "rarity": "Common",
+                "count": 4
+              }
+            ],
+            "Sideboard": []
+          },
+          "campaign": {
+            "save": "Shandalar/1_save_slot",
+            "index": 0,
+            "label": "Slot 1 · Waste Map",
+            "character": "Thorgi",
+            "portrait": "/campaign/portrait?save=Shandalar%2F1_save_slot&v=8-m-1",
+            "version": 1795770123000,
+            "adventureOpen": false,
+            "owned": { "Llanowar Elves": 4 }
+          }
+        }
+      ]
+    },
+    "client.checkDeck": {
+      "description": "Has Forge check a deck, for every kind and format at once. It doesn't need to be saved or complete. A card Forge doesn't have gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "deckCheck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "checkDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "sections": { "$ref": "#/$defs/sections", "description": "The deck's cards." },
+        "lines": { "type": "boolean", "description": "Also answer with `lines`, the deck line by line as it would be saved with the `name`, `tags`, `comment` and `keyCards` given here. Those four are used only for that." },
+        "name": { "type": "string", "maxLength": 200, "description": "The deck's name, for `lines`." },
+        "tags": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 400 }, "description": "The deck's Forge tags, which replace the ones it has. A tag can't be blank or hold a comma or a line break. What tags mean is up to you, but for one kind: `token:<script>=<set>|<number>` chooses the printing (`tokenPrintings`) that a game shows the deck's tokens of that kind in. Left out, a saved deck keeps its tags." },
+        "comment": { "type": ["string", "null"], "maxLength": 2000, "description": "The deck's Forge comment. `null` or empty clears it. Left out, a saved deck keeps its comment." },
+        "keyCards": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "Names of the cards that a deck list shows the deck by. The first one the deck plays is its `keyCard`. A name can't be blank or hold a `;`. An empty list clears them. Left out, a saved deck keeps its key cards." }
+      },
+      "required": ["type", "sections"],
+      "examples": [
+        { "type": "checkDeck", "ref": 9, "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] } }
+      ]
+    },
+    "server.deckCheck": {
+      "description": "Forge's checks of a deck.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deckCheck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "counts": {
+          "type": "object",
+          "description": "How many cards each section has.",
+          "properties": {
+            "Commander": { "type": "integer", "description": "Commanders." },
+            "Main": { "type": "integer", "description": "Cards in the main deck." },
+            "Sideboard": { "type": "integer", "description": "Cards in the sideboard." }
+          },
+          "required": ["Commander", "Main", "Sideboard"]
+        },
+        "identity": { "type": "string", "description": "The commanders' color identity together, as letters from `WUBRG`. Only when the deck has a commander." },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "format": { "type": "string", "description": "What was checked. With `rules` `deck`, a kind of deck: `constructed`, `commander`, `brawl`, `oathbreaker`, `tinyleaders` or `adventure`. With `cards`, the name of one of Forge's formats, such as `Standard`." },
+              "name": { "type": "string", "description": "Its name for a person." },
+              "rules": { "enum": ["deck", "cards"], "description": "`deck`: the rules for that kind of deck (size, copies, commanders, color identity) and its banned cards. `cards`: a format's own list of legal, banned and restricted cards, and its smallest deck." },
+              "legal": { "type": "boolean", "description": "Whether the deck passes." },
+              "problem": { "type": "string", "description": "What is wrong, in Forge's words for a person. Left out when it passes." },
+              "main": {
+                "type": "object",
+                "description": "How big the main deck must be, not counting commanders. Only with `rules` `deck`.",
+                "properties": {
+                  "min": { "type": "integer", "description": "The fewest cards." },
+                  "max": { "type": "integer", "description": "The most cards. Left out when there is no limit." }
+                },
+                "required": ["min"]
+              }
+            },
+            "required": ["format", "name", "rules", "legal"]
+          },
+          "description": "One entry for each kind of deck, then one for each of Forge's sanctioned formats."
+        },
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/deckToken" }, "description": "The tokens the deck's cards make." },
+        "rules": { "$ref": "#/$defs/deckFacts", "description": "The deck's facts, for checks of your own." },
+        "printings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The card's name." },
+              "set": { "type": "string", "description": "Scryfall's code for the set. Left out when Forge doesn't know the printing's set and number there." },
+              "number": { "type": "string", "description": "The collector number. Left out together with `set`." },
+              "count": { "type": "integer", "description": "How many copies." }
+            },
+            "required": ["name", "count"]
+          },
+          "description": "Each card's printing as Scryfall knows it, to look up prices. The key is the entry you sent, as `name|set|art`, with an empty set and art `0` when it had none."
+        },
+        "lines": {
+          "type": "object",
+          "description": "The deck as it would be saved. Only when asked for with `lines`.",
+          "properties": {
+            "name": { "type": "string", "description": "The deck's name." },
+            "comment": { "type": "string", "description": "Its comment. Left out when it has none." },
+            "keyCards": { "type": "array", "items": { "type": "string" }, "description": "Its key cards." },
+            "cards": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "description": "The card's name." },
+                  "count": { "type": "integer", "description": "How many copies." },
+                  "section": { "enum": ["Commander", "Main", "Sideboard"], "description": "Where it is." },
+                  "set": { "type": "string", "description": "Forge's code for the printing's set." },
+                  "scryfall": {
+                    "type": "object",
+                    "description": "The printing as Scryfall knows it. Left out when Forge doesn't have that.",
+                    "properties": {
+                      "set": { "type": "string", "description": "Scryfall's set code." },
+                      "number": { "type": "string", "description": "The collector number." }
+                    },
+                    "required": ["set", "number"]
+                  },
+                  "basicLand": { "type": "boolean", "description": "Whether it is a basic land." },
+                  "aiPlays": { "type": "boolean", "description": "`false` for a card that Forge marks as one its AI plays badly." }
+                },
+                "required": ["name", "count", "section", "set", "basicLand", "aiPlays"]
+              },
+              "description": "Its cards, one entry for each printing in a section."
+            },
+            "deck": { "$ref": "#/$defs/deckFacts", "description": "The deck's facts, with the tags given." }
+          },
+          "required": ["name", "keyCards", "cards", "deck"]
+        }
+      },
+      "required": ["type", "counts", "checks", "tokens", "rules", "printings"],
+      "examples": [
+        {
+          "type": "deckCheck",
+          "ref": 9,
+          "counts": { "Commander": 0, "Main": 4, "Sideboard": 0 },
+          "tokens": [],
+          "checks": [
+            {
+              "format": "constructed",
+              "name": "Constructed",
+              "rules": "deck",
+              "legal": false,
+              "problem": "should have a minimum of 60 cards",
+              "main": { "min": 60 }
+            },
+            { "format": "Pauper", "name": "Pauper", "rules": "cards", "legal": true }
+          ],
+          "rules": {
+            "kind": "constructed",
+            "tags": [],
+            "checked": ["constructed", "pauper"],
+            "forge": { "constructed": "should have a minimum of 60 cards" },
+            "cards": { "Commander": [], "Main": [{ "name": "Llanowar Elves", "count": 4 }] },
+            "facts": {
+              "Llanowar Elves": {
+                "creatureTypes": ["Druid", "Elf"],
+                "creature": true,
+                "legalInCommander": true,
+                "printings": [["M19", "C", 0]],
+                "identity": "G"
+              }
+            },
+            "hash": "5f1c2a0b",
+            "id": "check"
+          },
+          "printings": { "Llanowar Elves|M19|0": { "name": "Llanowar Elves", "set": "m19", "number": "314", "count": 4 } }
+        }
+      ]
+    },
+    "client.saveDeck": {
+      "description": "Saves a deck on this computer, where Forge's own deck editor finds it too. An unfinished or illegal deck can be saved. Every connection gets `decks` afterwards. Without `replace`, a name that another deck of the same kind has gets the error `deckExists`. Anything else that is wrong gets `deckFailed`.",
+      "x-role": "admin",
+      "x-answer": "deckSaved",
+      "type": "object",
+      "properties": {
+        "type": { "const": "saveDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The deck's name. Its file is named after it, without the characters `\\ / : * ? \" < > |`, so something must be left without them." },
+        "kind": { "enum": ["constructed", "commander", "brawl", "oathbreaker", "tinyleaders"], "description": "The kind of deck, which is the folder it is saved in." },
+        "sections": { "$ref": "#/$defs/sections", "description": "Its cards." },
+        "id": { "type": "string", "maxLength": 300, "description": "The deck to save over, one with `editable`. A new `name` or `kind` renames or moves it, so its id changes. While its kind is the same it stays in its subfolder." },
+        "from": { "type": "string", "maxLength": 300, "description": "The id of the deck that this is a copy of. What that deck has besides its cards (tags, comment, key cards, hints for the AI, other sections such as planes) is copied too. Saving over `id` keeps those the same way." },
+        "replace": { "type": "boolean", "description": "Save even over another deck with the same file name." },
+        "tags": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 400 }, "description": "The deck's Forge tags, which replace the ones it has. A tag can't be blank or hold a comma or a line break. What tags mean is up to you, but for one kind: `token:<script>=<set>|<number>` chooses the printing (`tokenPrintings`) that a game shows the deck's tokens of that kind in. Left out, a saved deck keeps its tags." },
+        "comment": { "type": ["string", "null"], "maxLength": 2000, "description": "The deck's Forge comment. `null` or empty clears it. Left out, a saved deck keeps its comment." },
+        "keyCards": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "Names of the cards that a deck list shows the deck by. The first one the deck plays is its `keyCard`. A name can't be blank or hold a `;`. An empty list clears them. Left out, a saved deck keeps its key cards." }
+      },
+      "required": ["type", "name", "kind", "sections"],
+      "examples": [
+        {
+          "type": "saveDeck",
+          "ref": 10,
+          "name": "Elves",
+          "kind": "constructed",
+          "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] }
+        },
+        {
+          "type": "saveDeck",
+          "ref": 11,
+          "from": "precon:Air Forces",
+          "name": "Air Forces (mine)",
+          "kind": "constructed",
+          "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] },
+          "replace": true
+        }
+      ]
+    },
+    "server.deckSaved": {
+      "description": "The deck is saved. After `saveDeck` it has only the `id`. After `saveCampaignDeck` it has the whole deck again, as `deck` does.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deckSaved" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "description": "The deck's id now." },
+        "name": { "type": "string", "description": "Its name. Only for a campaign deck, like the rest." },
+        "source": { "type": "string", "description": "`Campaign`." },
+        "kind": { "enum": ["adventure", "commander"], "description": "`commander` when it has a commander." },
+        "editable": { "const": false, "description": "As in `deck`." },
+        "sections": { "$ref": "#/$defs/deckCards", "description": "Its cards, in the printings that were saved." },
+        "campaign": { "$ref": "#/$defs/campaignInfo", "description": "The save, with its new `version`." }
+      },
+      "required": ["type", "id"],
+      "examples": [{ "type": "deckSaved", "ref": 10, "id": "mine:constructed/Elves" }]
+    },
+    "client.deleteDeck": {
+      "description": "Deletes a deck saved on this computer. Its file is gone from Forge too. Every connection gets `decks` afterwards. An id that can't be one of those decks gets `deckFailed`.",
+      "x-role": "admin",
+      "x-answer": "deckDeleted",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deleteDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "maxLength": 300, "description": "The deck's id, starting with `mine:`." }
+      },
+      "required": ["type", "id"],
+      "examples": [{ "type": "deleteDeck", "ref": 13, "id": "mine:constructed/Elves" }]
+    },
+    "server.deckDeleted": {
+      "description": "The deck is deleted. Also the answer when its file was already gone.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deckDeleted" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "description": "The id it had." }
+      },
+      "required": ["type", "id"],
+      "examples": [{ "type": "deckDeleted", "ref": 13, "id": "mine:constructed/Elves" }]
+    },
+    "client.cardPrintings": {
+      "description": "Asks for every printing of a card. To use one in a deck, send its `set` and `art` with the card. A card Forge doesn't have gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "printings",
+      "type": "object",
+      "properties": {
+        "type": { "const": "cardPrintings" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "cardPrintings", "ref": 14, "name": "Llanowar Elves" }]
+    },
+    "server.printings": {
+      "description": "A card's printings.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "printings" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "description": "The card's name as Forge has it." },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/cardInfo" }, "description": "Its printings, newest set first, with `setName` and `released`." }
+      },
+      "required": ["type", "name", "cards"],
+      "examples": [
+        {
+          "type": "printings",
+          "ref": 14,
+          "name": "Llanowar Elves",
+          "cards": [
+            {
+              "name": "Llanowar Elves",
+              "set": "M19",
+              "art": 1,
+              "number": "314",
+              "img": "c:Llanowar Elves|M19|1",
+              "type": "Creature — Elf Druid",
+              "cost": "{G}",
+              "text": "{T}: Add {G}.",
+              "pt": "1/1",
+              "mv": 1,
+              "colors": "G",
+              "identity": "G",
+              "group": "creature",
+              "rarity": "Common",
+              "setName": "Core Set 2019",
+              "released": "2018-07-13"
+            }
+          ]
+        }
+      ]
+    },
+    "token": {
+      "type": "object",
+      "description": "One of Forge's tokens.",
+      "properties": {
+        "script": { "type": "string", "description": "Forge's name for the token, for `tokenPrintings`, and for card scripts that make it." },
+        "name": { "type": "string", "description": "Its name for a person. Many tokens can have the same." },
+        "type": { "type": "string", "description": "Its type line." },
+        "colors": { "type": "string", "description": "Its colors, as letters from `WUBRG`. Empty for a colorless token." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`, or `*/*` where they depend on what makes it). Left out for others." },
+        "text": { "type": "string", "description": "Its rules text. Left out for a token with none." },
+        "img": { "type": "string", "description": "The key of its default picture, for `GET /img?key=`." }
+      },
+      "required": ["script", "name", "type", "colors", "img"]
+    },
+    "client.listTokens": {
+      "description": "Asks for every token Forge has. They are the same while the server runs.",
+      "x-role": "player",
+      "x-answer": "tokens",
+      "type": "object",
+      "properties": {
+        "type": { "const": "listTokens" },
+        "ref": { "$ref": "common.json#/$defs/ref" }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "listTokens", "ref": 15 }]
+    },
+    "server.tokens": {
+      "description": "Every token Forge has.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "tokens" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/token" }, "description": "The tokens, in the order of their `script`." }
+      },
+      "required": ["type", "tokens"],
+      "examples": [
+        {
+          "type": "tokens",
+          "ref": 15,
+          "tokens": [{ "script": "b_2_2_zombie", "name": "Zombie", "type": "Creature - Zombie", "colors": "B", "pt": "2/2", "img": "t:b_2_2_zombie|M11|5|1" }]
+        }
+      ]
+    },
+    "client.tokenPrintings": {
+      "description": "Asks for every printing of a token. In a game, Forge gives every token of a kind the same printing, so a frontend that lets a deck choose another shows that choice itself. Something that can't be a token's `script` gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "tokenPrintings",
+      "type": "object",
+      "properties": {
+        "type": { "const": "tokenPrintings" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "script": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The token's `script` in a deck's `tokens`. Small letters, digits and `_`." }
+      },
+      "required": ["type", "script"],
+      "examples": [{ "type": "tokenPrintings", "ref": 16, "script": "b_2_2_zombie" }]
+    },
+    "server.tokenPrintings": {
+      "description": "A token's printings.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "tokenPrintings" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "script": { "type": "string", "description": "The token asked for." },
+        "name": { "type": "string", "description": "Its name for a person. The `script` again when Forge has no such token." },
+        "printings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "set": { "type": "string", "description": "Forge's code for the set." },
+              "number": { "type": "string", "description": "The collector number, or `N.A.` when Forge has none." },
+              "img": { "type": "string", "description": "The key of its picture, for `GET /img?key=`." },
+              "setName": { "type": "string", "description": "The set's name." },
+              "released": { "type": "string", "description": "The day the set came out, as `2011-09-30`. Left out when Forge doesn't know it." }
+            },
+            "required": ["set", "number", "img", "setName"]
+          },
+          "description": "Its printings, newest set first. Empty when Forge has no such token."
+        }
+      },
+      "required": ["type", "script", "name", "printings"],
+      "examples": [
+        {
+          "type": "tokenPrintings",
+          "ref": 16,
+          "script": "b_2_2_zombie",
+          "name": "Zombie",
+          "printings": [{ "set": "ISD", "number": "7", "img": "t:b_2_2_zombie|ISD|7|1", "setName": "Innistrad", "released": "2011-09-30" }]
+        }
+      ]
+    },
+    "client.importDeck": {
+      "description": "Reads a decklist that someone pasted, and saves nothing. Forge's importer reads plain lists (`4 Lightning Bolt`), lists with sets and collector numbers as MTG Arena, MTGO, MTGGoldfish and XMage write them, `Name|SET`, headings such as `Commander`, `Deck` and `Sideboard`, `SB:` lines, and a `Deck:` line with a name. A blank text gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "deckImport",
+      "type": "object",
+      "properties": {
+        "type": { "const": "importDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 100000, "description": "The decklist." },
+        "kind": { "enum": ["constructed", "commander", "brawl", "oathbreaker", "tinyleaders"], "description": "The kind of deck it is for. A `constructed` deck takes a commander only when the text has a `Commander` heading." }
+      },
+      "required": ["type", "text", "kind"],
+      "examples": [
+        {
+          "type": "importDeck",
+          "ref": 15,
+          "kind": "commander",
+          "text": "Commander\n1 Atraxa, Praetors' Voice\nDeck\n4 Llanowar Elves (M19) 314\n1 Nonexistent Card"
+        }
+      ]
+    },
+    "server.deckImport": {
+      "description": "The decklist, read.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deckImport" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "description": "The deck's name. Only when the text gives one." },
+        "sections": { "$ref": "#/$defs/deckCards", "description": "The cards Forge found." },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "enum": ["unknownCard", "unsupportedCard", "unsupportedSection", "notAllowed", "limited", "warning", "unknownText"], "description": "`unknownCard`: there is no such card. `unsupportedCard`: Forge can't play it. `unsupportedSection`: this kind of deck has no such section. `notAllowed`: the printing was left out. `limited`: banned or restricted. `warning`: Forge moved a card, for example a commander out of the sideboard. `unknownText`: the line isn't a card." },
+              "line": { "type": "string", "description": "The line, as Forge shows it." },
+              "message": { "type": "string", "description": "What Forge says about it, for a person. Left out when it says nothing." }
+            },
+            "required": ["code", "line"]
+          },
+          "description": "The lines that didn't go into the deck as they were written. Empty when all did."
+        }
+      },
+      "required": ["type", "sections", "problems"],
+      "examples": [
+        {
+          "type": "deckImport",
+          "ref": 15,
+          "sections": {
+            "Commander": [],
+            "Main": [
+              {
+                "name": "Llanowar Elves",
+                "set": "M19",
+                "art": 1,
+                "number": "314",
+                "img": "c:Llanowar Elves|M19|1",
+                "type": "Creature — Elf Druid",
+                "cost": "{G}",
+                "text": "{T}: Add {G}.",
+                "pt": "1/1",
+                "mv": 1,
+                "colors": "G",
+                "identity": "G",
+                "group": "creature",
+                "rarity": "Common",
+                "count": 4
+              }
+            ],
+            "Sideboard": []
+          },
+          "problems": [{ "code": "unknownCard", "line": "1 x Nonexistent Card", "message": "Card not found" }]
+        }
+      ]
+    },
+    "client.exportDeck": {
+      "description": "Writes a deck as text to copy. A card Forge doesn't have gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "deckExport",
+      "type": "object",
+      "properties": {
+        "type": { "const": "exportDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "maxLength": 200, "description": "The deck's name, for the text's first line." },
+        "sections": { "$ref": "#/$defs/sections", "description": "Its cards." },
+        "printings": { "type": "boolean", "description": "Give each card its set and collector number, as MTG Arena writes them: `4 Llanowar Elves (M19) 314`. `importDeck` reads those back to the same printings. Without it, the text has only names." }
+      },
+      "required": ["type", "sections"],
+      "examples": [
+        {
+          "type": "exportDeck",
+          "ref": 16,
+          "name": "Elves",
+          "printings": true,
+          "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] }
+        }
+      ]
+    },
+    "server.deckExport": {
+      "description": "The deck as text.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deckExport" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "text": { "type": "string", "description": "The text. Its lines can end with `\\r\\n`, as on the server's computer." }
+      },
+      "required": ["type", "text"],
+      "examples": [{ "type": "deckExport", "ref": 16, "text": "Deck: Elves\n\nMain:\n4 Llanowar Elves (M19) 314\n20 Forest (M19) 277\n" }]
+    },
+    "client.campaignCards": {
+      "description": "Asks for the cards an Adventure character owns, to search when editing one of its decks. A deck can also have any number of basic lands. A save that isn't there gets `deckFailed`.",
+      "x-role": "admin",
+      "x-answer": "campaignCards",
+      "type": "object",
+      "properties": {
+        "type": { "const": "campaignCards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "campaign": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The save: a campaign deck's `campaign.save`." }
+      },
+      "required": ["type", "campaign"],
+      "examples": [{ "type": "campaignCards", "ref": 7, "campaign": "Shandalar/1_save_slot" }]
+    },
+    "server.campaignCards": {
+      "description": "The cards an Adventure character owns.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "campaignCards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "campaign": { "type": "string", "description": "The save asked for." },
+        "owned": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "How many of each card it owns, by name." },
+        "printings": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cardInfo" }, "description": "A printing it owns of each card, by name." }
+      },
+      "required": ["type", "campaign", "owned", "printings"],
+      "examples": [
+        {
+          "type": "campaignCards",
+          "ref": 7,
+          "campaign": "Shandalar/1_save_slot",
+          "owned": { "Llanowar Elves": 3 },
+          "printings": {
+            "Llanowar Elves": {
+              "name": "Llanowar Elves",
+              "set": "M19",
+              "art": 1,
+              "number": "314",
+              "img": "c:Llanowar Elves|M19|1",
+              "type": "Creature — Elf Druid",
+              "cost": "{G}",
+              "text": "{T}: Add {G}.",
+              "pt": "1/1",
+              "mv": 1,
+              "colors": "G",
+              "identity": "G",
+              "group": "creature",
+              "rarity": "Common"
+            }
+          }
+        }
+      ]
+    },
+    "client.saveCampaignDeck": {
+      "description": "Saves a deck in its slot of an Adventure save, as Adventure's own deck editor would. Every connection gets `decks` afterwards. Socket Forge keeps a copy of the save beside it first, and the newest five of those.\n\nThe deck can have each card as many times as the character owns it, counted by name over all sections. Basic lands are free. A card goes in as the printing you send if the character owns it, else as another that it owns.\n\nErrors: `adventureOpen` while Adventure runs, since its next save would undo the change (`closeAdventure` closes it). `saveChanged` when the save changed after you opened the deck, so open it again. `notOwned` with a message that names each card there are too many of. `deckFailed` for anything else.",
+      "x-role": "admin",
+      "x-answer": "deckSaved",
+      "type": "object",
+      "properties": {
+        "type": { "const": "saveCampaignDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "id": { "type": "string", "maxLength": 300, "description": "The deck's id, starting with `campaign:`." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Its name. It can't be blank." },
+        "version": { "type": "integer", "minimum": 0, "description": "The `campaign.version` of the `deck` you opened." },
+        "sections": { "$ref": "#/$defs/sections", "description": "Its cards." }
+      },
+      "required": ["type", "id", "name", "version", "sections"],
+      "examples": [
+        {
+          "type": "saveCampaignDeck",
+          "ref": 17,
+          "id": "campaign:Shandalar/1_save_slot/0",
+          "name": "Dwarf Gear",
+          "version": 1795770123000,
+          "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] }
+        }
+      ]
+    },
+    "client.unknownCards": {
+      "description": "Asks which of these names Forge has no card for.",
+      "x-role": "player",
+      "x-answer": "unknownCards",
+      "type": "object",
+      "properties": {
+        "type": { "const": "unknownCards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "names": { "type": "array", "maxItems": 5000, "items": { "type": "string", "maxLength": 200 }, "description": "Names of cards." }
+      },
+      "required": ["type", "names"],
+      "examples": [{ "type": "unknownCards", "ref": 20, "names": ["Llanowar Elves", "Nonexistent Card"] }]
+    },
+    "server.unknownCards": {
+      "description": "The names Forge has no card for.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "unknownCards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "unknown": { "type": "array", "items": { "type": "string" }, "description": "Those of the names, as they were sent. Empty when Forge has them all." }
+      },
+      "required": ["type", "unknown"],
+      "examples": [{ "type": "unknownCards", "ref": 20, "unknown": ["Nonexistent Card"] }]
+    },
+    "client.broughtDeck": {
+      "description": "Has Forge check a deck that someone brings to a game. Socket Forge doesn't keep it: start the game with the deck itself. A deck that breaks the rules is still answered, with a `problem`. A card or format Forge doesn't have gets `deckFailed`.",
+      "x-role": "player",
+      "x-answer": "broughtDeck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "broughtDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "maxLength": 200, "description": "The deck's name. Longer than 100 characters, it is cut there. Left out, it gets one." },
+        "sections": { "$ref": "#/$defs/sections", "description": "Its cards, at most 1000 in all." },
+        "keyCards": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 200 }, "description": "Names of the cards that a deck list shows the deck by. The first one the deck plays is its `keyCard`. A name can't be blank or hold a `;`. An empty list clears them. Left out, a saved deck keeps its key cards." },
+        "filter": { "enum": ["brawl", "oathbreaker", "tinyleaders", "duelcommander", "predh", "standard", "pioneer", "historic", "modern", "premodern", "legacy", "vintage", "pauper"], "description": "The code of a format the deck must be legal in. Left out, it must keep to the rules for its kind: Commander's for a deck with a commander, else those for any constructed deck." },
+        "anyDeck": { "type": "boolean", "description": "Check no deck rules, only that there aren't too many cards." }
+      },
+      "required": ["type", "sections"],
+      "examples": [
+        {
+          "type": "broughtDeck",
+          "ref": 21,
+          "name": "Elves",
+          "sections": { "Main": [{ "name": "Llanowar Elves", "set": "M19", "count": 4 }, { "name": "Forest", "count": 20 }] },
+          "filter": "pauper"
+        }
+      ]
+    },
+    "server.broughtDeck": {
+      "description": "A deck someone brings, checked.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "broughtDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "description": "Its name." },
+        "kind": { "enum": ["constructed", "commander"], "description": "`commander` when it has a commander." },
+        "problem": { "type": "string", "description": "What is wrong with it, for a person. Left out when the deck can be played." },
+        "look": { "$ref": "#/$defs/deckLook", "description": "What a deck list shows of it." },
+        "deck": { "$ref": "#/$defs/deckFacts", "description": "Its facts, for checks of your own." }
+      },
+      "required": ["type", "name", "kind", "look", "deck"],
+      "examples": [
+        {
+          "type": "broughtDeck",
+          "ref": 21,
+          "name": "Elves",
+          "kind": "constructed",
+          "problem": "should have a minimum of 60 cards",
+          "look": { "colors": "G", "cards": 24, "keyCard": { "name": "Llanowar Elves", "set": "M19" } },
+          "deck": {
+            "kind": "constructed",
+            "tags": [],
+            "checked": ["constructed", "pauper"],
+            "forge": { "constructed": "should have a minimum of 60 cards" },
+            "cards": { "Commander": [], "Main": [{ "name": "Llanowar Elves", "count": 4 }] },
+            "facts": {
+              "Llanowar Elves": {
+                "creatureTypes": ["Druid", "Elf"],
+                "creature": true,
+                "legalInCommander": true,
+                "printings": [["M19", "C", 0]],
+                "identity": "G"
+              }
+            },
+            "hash": "5f1c2a0b",
+            "id": "brought"
+          }
+        }
+      ]
+    }
+  }
+}

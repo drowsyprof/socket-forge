@@ -1,0 +1,868 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Extensions",
+  "description": "An extension adds cards, decks or modes to a server. It is a folder in the server's `extensions` folder, with an `extension.json` that says what it has. `docs/extensions.md` explains how to make one.\n\nThis part is for every client: what a manifest has, and what an extension's mode shows its players besides the game. A client says in `hello.supports` which of these it can show: `notes`, `questions` and `status`. A mode that needs one refuses players whose client can't.",
+  "$defs": {
+    "extensionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "An id: lowercase letters, digits and dashes, starting with a letter."
+    },
+    "modeOption": {
+      "type": "object",
+      "description": "Something the leader chooses about the mode.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/extensionId"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "What to call it."
+        },
+        "kind": {
+          "enum": [
+            "number",
+            "yesNo",
+            "choice",
+            "deck",
+            "text",
+            "set",
+            "banList"
+          ],
+          "description": "What it takes: a whole number, true or false, one of `choices`, a deck (its id, or its cards), text of at most 10,000 characters, such as a list of cards, a set with boosters by its `code` in `boosterSets`, or one of `welcome.banLists` by its id, where empty text means none. A deck with a card on that list is refused, unless the lobby has `allowIllegal`."
+        },
+        "min": {
+          "type": "integer",
+          "description": "For `number`: the least."
+        },
+        "max": {
+          "type": "integer",
+          "description": "For `number`: the most."
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "description": "For `choice`: what there is to choose from.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "The value."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "What to call it."
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          }
+        },
+        "default": {
+          "type": [
+            "integer",
+            "boolean",
+            "string"
+          ],
+          "description": "Its value until the leader changes it."
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "A heading to show it under, with the others of the same group. Left out for one that is shown with no heading."
+        },
+        "when": {
+          "type": "object",
+          "description": "Shown only while other options have these values, by their id. It counts all the same.",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "boolean",
+              "string"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "kind",
+        "default"
+      ]
+    },
+    "modeSeat": {
+      "type": "object",
+      "description": "One seat of a mode whose seats are fixed.",
+      "properties": {
+        "for": {
+          "enum": [
+            "player",
+            "any"
+          ],
+          "description": "Who may have it: `player` for a player only, `any` for Forge's AI too."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "What the seat is called in the game. The player's own name unless given."
+        },
+        "deck": {
+          "const": "none",
+          "description": "The seat plays without a deck. Otherwise whoever has it chooses one."
+        },
+        "startingHand": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Cards in the opening hand."
+        },
+        "startingLife": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Starting life."
+        },
+        "battlefieldCards": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 50,
+          "description": "Cards it starts with on the battlefield: a name, or `Name|SET`."
+        },
+        "commandCards": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "maxItems": 50,
+          "description": "Cards it starts with in the command zone."
+        }
+      },
+      "required": [
+        "for"
+      ]
+    },
+    "extensionMode": {
+      "type": "object",
+      "description": "A mode an extension adds.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/extensionId",
+          "description": "The mode's id, for a lobby's `setup.mode`. No other mode may have it."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "What to call it."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What it is, in a sentence or two."
+        },
+        "base": {
+          "enum": [
+            "constructed",
+            "commander"
+          ],
+          "description": "The mode of Forge's it is played as: its deck rules and starting life. Needed unless the mode is `like` another."
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeSeat"
+          },
+          "minItems": 2,
+          "maxItems": 6,
+          "description": "The seats, when they are fixed. The lobby then has exactly these."
+        },
+        "players": {
+          "type": "object",
+          "description": "How many seats it can have, when they aren't fixed. 2 to 6 unless given. A mode whose program adds a seat of its own can be for 1.",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ]
+        },
+        "forgeAi": {
+          "type": "boolean",
+          "description": "Whether Forge's AI may have a seat. True unless given."
+        },
+        "playersNeed": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "notes",
+              "questions",
+              "status"
+            ]
+          },
+          "maxItems": 10,
+          "description": "What a player's client must be able to show, by its `hello.supports`."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeOption"
+          },
+          "maxItems": 30,
+          "description": "What the leader can choose."
+        },
+        "oneGame": {
+          "type": "boolean",
+          "description": "Whether it is always a single game, so there is no best of three."
+        },
+        "dealsDecks": {
+          "type": "boolean",
+          "description": "Whether the program gives everyone their deck, so nobody chooses one."
+        },
+        "ownDeckRules": {
+          "type": "boolean",
+          "description": "Whether the program checks decks by itself, so Forge's deck rules for `base` aren't used."
+        },
+        "tournaments": {
+          "type": "boolean",
+          "description": "Whether a tournament can be played with it. Two players meet in each match, with the decks they chose, so it can't have `seats`, `dealsDecks` or `playersNeed`. The program's `uses` can only be `setOptions`, `checkDeck` and `prepareGame`, and it can't add seats."
+        },
+        "like": {
+          "$ref": "#/$defs/extensionId",
+          "description": "The id of a mode above this one in the manifest. This one has all its fields, except those it gives itself."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "banList": {
+      "type": "object",
+      "description": "A ban list that an extension comes with.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What a `banList` option takes: the extension's id, a colon and the list's name."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "from": {
+          "type": "string",
+          "description": "The id of the extension it is from."
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The cards it bans."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "from",
+        "cards"
+      ]
+    },
+    "addedMode": {
+      "type": "object",
+      "description": "A mode of an extension's, as a client sees it.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/extensionId",
+          "description": "The mode's id, for a lobby's `setup.mode`. No other mode may have it."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "What to call it."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What it is, in a sentence or two."
+        },
+        "base": {
+          "enum": [
+            "constructed",
+            "commander"
+          ],
+          "description": "The mode of Forge's it is played as: its deck rules and starting life."
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeSeat"
+          },
+          "minItems": 2,
+          "maxItems": 6,
+          "description": "The seats, when they are fixed. The lobby then has exactly these."
+        },
+        "players": {
+          "type": "object",
+          "description": "How many seats it can have, when they aren't fixed. 2 to 6 unless given. A mode whose program adds a seat of its own can be for 1.",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ]
+        },
+        "forgeAi": {
+          "type": "boolean",
+          "description": "Whether Forge's AI may have a seat. True unless given."
+        },
+        "playersNeed": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "notes",
+              "questions",
+              "status"
+            ]
+          },
+          "maxItems": 10,
+          "description": "What a player's client must be able to show, by its `hello.supports`."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeOption"
+          },
+          "maxItems": 30,
+          "description": "What the leader can choose."
+        },
+        "oneGame": {
+          "type": "boolean",
+          "description": "Whether it is always a single game, so there is no best of three."
+        },
+        "from": {
+          "type": "string",
+          "description": "The id of the extension it is from."
+        },
+        "tournaments": {
+          "type": "boolean",
+          "description": "Whether a tournament can be played with it."
+        },
+        "dealsDecks": {
+          "type": "boolean",
+          "description": "Whether the program gives everyone their deck, so nobody chooses one."
+        },
+        "ownDeckRules": {
+          "type": "boolean",
+          "description": "Whether the program checks decks by itself, so Forge's deck rules for `base` aren't used."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "base",
+        "from"
+      ]
+    },
+    "extensionManifest": {
+      "type": "object",
+      "description": "An extension's `extension.json`.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/extensionId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "What to call it."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "The extension's own version."
+        },
+        "protocol": {
+          "type": "integer",
+          "description": "The version of the protocol it is written for."
+        },
+        "content": {
+          "type": "object",
+          "description": "Folders in the extension's folder with what it adds to Forge.",
+          "properties": {
+            "cards": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Card scripts, as Forge's `cardsfolder` has them."
+            },
+            "editions": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Sets, as Forge's `editions` folder has them. A card needs a set to be played."
+            },
+            "images": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Card pictures: `<name>.fullborder.jpg` and `<name>.artcrop.jpg`. A card can have a real card's art instead, without a file: `SVar:ArtOf:` in its script."
+            },
+            "decks": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Decks, as Forge's `.dck` files."
+            },
+            "rulesSets": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "description": "The codes of its sets whose cards aren't for decks, such as rules cards. The card list leaves them out, and in a command zone they have the `piece` `rules`."
+            },
+            "banLists": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Ban lists: text files named after their list, with a card on each line. Lines that start with `#` are left out. Every mode with an option of the kind `banList` can use them, whichever extension it is from."
+            }
+          }
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "minItems": 1,
+          "maxItems": 30,
+          "description": "The program to start, and its arguments. It runs in the extension's folder."
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "maxItems": 30,
+          "description": "What the program does, from the server's abilities."
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/extensionMode"
+          },
+          "maxItems": 30,
+          "description": "The modes it adds."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version",
+        "protocol"
+      ]
+    },
+    "noteData": {
+      "type": "object",
+      "description": "Anything more, for a client made for this mode. What it means is the extension's. At most 20,000 characters as JSON."
+    },
+    "modeNote": {
+      "type": "object",
+      "description": "Something a mode tells a player.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The note's id."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its title."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What it says."
+        },
+        "data": {
+          "$ref": "#/$defs/noteData"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "modeChoice": {
+      "type": "object",
+      "description": "One thing to choose.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "What to answer with."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "What to call it."
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "modeQuestion": {
+      "type": "object",
+      "description": "Something a mode asks a player.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The question's id."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "What it asks."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "More about it."
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/modeChoice"
+          },
+          "description": "What there is to choose."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "The fewest choices to make."
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "The most."
+        },
+        "data": {
+          "$ref": "#/$defs/noteData"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "choices",
+        "min",
+        "max"
+      ]
+    },
+    "server.modeNotes": {
+      "description": "What your lobby's mode shows you now, besides the game: its notes and its open questions to you. Each one replaces the last, so show just these. It is sent whenever they change and when you reconnect. The notes stay after a game until the next one starts.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "modeNotes"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeNote"
+          },
+          "description": "The notes, in order."
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modeQuestion"
+          },
+          "description": "The questions, the oldest first."
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "notes",
+        "questions"
+      ],
+      "examples": [
+        {
+          "type": "modeNotes",
+          "lobby": "L1",
+          "notes": [
+            {
+              "id": "team",
+              "title": "You are on the blue team",
+              "text": "Nobody else knows."
+            }
+          ],
+          "questions": [
+            {
+              "id": "first",
+              "title": "Which hand do you keep?",
+              "choices": [
+                {
+                  "id": "a",
+                  "label": "The left one"
+                },
+                {
+                  "id": "b",
+                  "label": "The right one"
+                }
+              ],
+              "min": 1,
+              "max": 1
+            }
+          ]
+        }
+      ]
+    },
+    "client.answerMode": {
+      "description": "Answers a question of your lobby's mode. The error is `badMessage` for a question that isn't open, or an answer it doesn't allow.",
+      "x-role": "player",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerMode"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The question's id."
+        },
+        "choices": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "description": "The ids of the choices, in the order you made them."
+        }
+      },
+      "required": [
+        "type",
+        "question",
+        "choices"
+      ],
+      "examples": [
+        {
+          "type": "answerMode",
+          "question": "first",
+          "choices": [
+            "a"
+          ]
+        }
+      ]
+    },
+    "extensionState": {
+      "type": "object",
+      "description": "An extension of this server.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/extensionId"
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "version": {
+          "type": "string",
+          "description": "Its version."
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the modes it adds."
+        },
+        "program": {
+          "enum": [
+            "none",
+            "starting",
+            "running",
+            "stopped"
+          ],
+          "description": "What its program does. `none` when it has no program."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why its program is stopped."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "version",
+        "modes",
+        "program"
+      ]
+    },
+    "client.listExtensions": {
+      "description": "Asks for the server's extensions.",
+      "x-role": "admin",
+      "x-answer": "extensions",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "listExtensions"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "examples": [
+        {
+          "type": "listExtensions"
+        }
+      ]
+    },
+    "server.extensions": {
+      "description": "The server's extensions. The admin also gets it whenever one of their programs starts or stops.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "extensions"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/extensionState"
+          },
+          "description": "The extensions, by name."
+        }
+      },
+      "required": [
+        "type",
+        "extensions"
+      ],
+      "examples": [
+        {
+          "type": "extensions",
+          "extensions": [
+            {
+              "id": "three-coins",
+              "name": "Three Coins",
+              "version": "1.0.0",
+              "modes": [
+                "Three Coins"
+              ],
+              "program": "running"
+            }
+          ]
+        }
+      ]
+    },
+    "client.restartExtension": {
+      "description": "Stops an extension's program, if it runs, and starts it again. Its games wait for it. The error is `badMessage` for an extension without one.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "restartExtension"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "extension": {
+          "$ref": "#/$defs/extensionId"
+        }
+      },
+      "required": [
+        "type",
+        "extension"
+      ],
+      "examples": [
+        {
+          "type": "restartExtension",
+          "extension": "three-coins"
+        }
+      ]
+    }
+  }
+}

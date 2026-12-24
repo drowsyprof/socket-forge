@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Connecting",
+  "description": "A client opens a WebSocket at `/ws` and says `hello`. The server answers `welcome`, then `seated` with the seat the player has, and `lobby` or `lobbies`. Until the `hello`, any other message is refused, and a connection that says nothing for 15 seconds is closed.\n\n**While Forge loads.** The server listens before Forge has loaded, which takes many seconds. A `welcome` from then has `loading`. The client can show whatever needs nothing from Forge. The server holds every other message, and every request for a picture, a track or a list, until Forge has loaded. It sends `forgeLoaded` then, and handles what it held in its order.\n\n**Who may connect.** A server that only this computer can reach lets every connection in. One on a network lets in whoever gives its password, or a join code from its admin. With `access` set to `open` it lets everyone in. When a `hello` is refused the server says why in an `error` and closes the connection. After a wrong password, code or key the same address has to wait before the next try, longer each time: the error's `wait` says how many seconds.\n\n**The admin.** Whoever gives the admin key is the server's admin. The server prints an address with the key in it when it starts, as `#admin=` and the key, and keeps the key in its data folder. A frontend reads it from the address, keeps it, and takes it out of the address. Nothing else makes a connection the admin's, not even coming from the same computer.\n\n**Coming back.** `welcome` has a `playerKey`. A client that keeps it and sends it in its next `hello` is the same player, on the same seat, and gets the seat's state, prompt and open questions again. A player can have several connections at once, such as two browser tabs. Each sees the same and can act. Player keys last until the server stops.\n\nThe secrets go in messages, never in an address. The one exception is `filesToken`, made for that.",
+  "$defs": {
+    "player": {
+      "type": "object",
+      "description": "A player, as others see them.",
+      "properties": {
+        "id": { "type": "string", "description": "The player's id until the server stops." },
+        "name": { "type": "string" },
+        "bot": { "const": true, "description": "A program makes this player's decisions. Clients say so themselves. Left out for a person." },
+        "llm": { "const": true, "description": "That program uses generative AI. Always with `bot`." },
+        "portrait": { "type": "integer", "description": "Their picture, by its index in `welcome.portraits`. Left out without one." }
+      },
+      "required": ["id", "name"]
+    },
+    "playerName": { "type": "string", "minLength": 1, "maxLength": 40, "description": "A name of at most 40 characters." },
+    "aiProfiles": { "type": "array", "items": { "type": "string" }, "description": "The ways Forge's AI can play, for a seat's `aiProfile`." },
+    "vanguards": {
+      "type": "array",
+      "description": "Forge's Vanguard avatars.",
+      "items": {
+        "type": "object",
+        "properties": { "name": { "type": "string" }, "noAi": { "const": true, "description": "Forge's AI can't play it well." } },
+        "required": ["name"]
+      }
+    },
+    "portraits": {
+      "type": "array",
+      "description": "Forge's pictures for players: 100 by 100 PNGs.",
+      "items": {
+        "type": "object",
+        "properties": { "index": { "type": "integer", "description": "The number a seat's `portrait` takes." }, "url": { "type": "string" } },
+        "required": ["index", "url"]
+      }
+    },
+    "client.hello": {
+      "description": "The first message on every connection. A server with another version of the protocol answers with the error `protocol`, which has its own `protocol`. Other refusals are `notAllowed` (a secret is missing or wrong), `tooManyTries`, `banned` and `full`.",
+      "x-role": "player",
+      "x-answer": "welcome",
+      "type": "object",
+      "properties": {
+        "type": { "const": "hello" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "protocol": { "type": "integer", "description": "The version of the protocol the client speaks." },
+        "app": {
+          "type": "object",
+          "description": "The client, for the server's log.",
+          "properties": { "name": { "type": "string", "maxLength": 100 }, "version": { "type": "string", "maxLength": 100 } },
+          "required": ["name"]
+        },
+        "name": { "$ref": "#/$defs/playerName", "description": "The player's name. Without one, a new player gets a name such as `Player 3`." },
+        "bot": { "type": "boolean", "description": "True when a program makes the player's decisions. Say so: people want to know who they play." },
+        "llm": { "type": "boolean", "description": "True when that program uses generative AI. It implies `bot`." },
+        "portrait": { "type": ["integer", "null"], "minimum": 0, "maximum": 10000, "description": "The player's picture, by its index in `welcome.portraits`. It shows in games where they have no commander." },
+        "sideboard": { "type": "boolean", "description": "False when the client can't sideboard: Forge then doesn't ask it to between the games of a match. True unless given." },
+        "supports": {
+          "type": "array",
+          "description": "Optional parts of the protocol the client can use. `events`: it hears of every game at every table (Events). Only the admin gets those. Anything the server doesn't know is ignored.",
+          "items": { "type": "string", "maxLength": 100 },
+          "maxItems": 100
+        },
+        "adminKey": { "type": "string", "maxLength": 200, "description": "The server's admin key." },
+        "password": { "type": "string", "maxLength": 200, "description": "The server's password." },
+        "code": { "type": "string", "maxLength": 100, "description": "A join code, instead of the password. Capitals, spaces and dashes don't matter." },
+        "playerKey": { "type": "string", "maxLength": 200, "description": "The `playerKey` of an earlier `welcome`, to be that player again. One the server doesn't know is ignored, and the player is new." },
+        "extensionKey": { "type": "string", "maxLength": 200, "description": "For an extension's program: the key the server started it with (Extension programs)." },
+        "extensionSeat": {
+          "type": "object",
+          "description": "With `extensionKey`: a connection that plays one seat of a game, which the program added.",
+          "properties": { "game": { "$ref": "games.json#/$defs/game" }, "seat": { "type": "integer", "minimum": 0, "maximum": 5, "description": "The seat's number in the game." } },
+          "required": ["game", "seat"]
+        }
+      },
+      "required": ["type", "protocol"],
+      "examples": [
+        { "type": "hello", "protocol": 1, "app": { "name": "my-client", "version": "0.1.0" }, "name": "Ann", "password": "swordfish" },
+        { "type": "hello", "protocol": 1, "adminKey": "pXV0lqkz1T5s9b3v8uJrW2nYdQeA7cHgMf4RxKtLzP0", "supports": ["events"] }
+      ]
+    },
+    "server.welcome": {
+      "description": "The connection is in. It says who the player is and what this server has.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "welcome" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "protocol": { "type": "integer", "description": "The version of the protocol the server speaks." },
+        "forge": { "type": "string", "description": "The version of Forge it runs." },
+        "loading": { "const": true, "description": "Forge is still loading. `forgeLoaded` follows when it is done. Left out otherwise." },
+        "player": { "$ref": "#/$defs/player" },
+        "playerKey": { "type": "string", "description": "Proves that a later connection is this player's. Keep it, and show it to no one." },
+        "admin": { "type": "boolean", "description": "Whether this is the server's admin." },
+        "peer": { "const": true, "description": "For the admin: peer to peer is on. Send `peer` to get the join code." },
+        "canCreateLobbies": { "type": "boolean", "description": "Whether this player may create a lobby." },
+        "filesToken": { "type": "string", "description": "On a server with a password: add it as `token` to the address of every picture, track or list fetched from the server, such as `/img?key=...&token=...`. Left out when none is needed." },
+        "aiProfiles": { "$ref": "#/$defs/aiProfiles", "description": "Left out while Forge is still loading." },
+        "vanguards": { "$ref": "#/$defs/vanguards", "description": "Left out while Forge is still loading." },
+        "portraits": { "$ref": "#/$defs/portraits", "description": "Left out while Forge is still loading, and when it has none." },
+        "scenes": {
+          "type": "object",
+          "description": "Forge's backdrops and music, for a client to use as it likes.",
+          "properties": {
+            "backdrops": { "type": "array", "items": { "type": "string" }, "description": "Each at `/backdrop?name=` and its name." },
+            "music": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "Tracks by playlist, each at `/music?name=` and its name." }
+          }
+        },
+        "extension": { "type": "string", "description": "For an extension's program: the id of its extension." },
+        "modes": { "type": "array", "items": { "$ref": "extensions.json#/$defs/addedMode" }, "description": "The modes that this server's extensions add. Left out without any." },
+        "banLists": {
+          "type": "array",
+          "items": { "$ref": "extensions.json#/$defs/banList" },
+          "description": "The ban lists that this server's extensions come with, for a mode's `banList` options. Left out without any."
+        },
+        "startsAdventure": { "const": true, "description": "The admin can start Forge's Adventure from here (`startAdventure`)." },
+        "adventure": { "const": true, "description": "This server runs inside Forge's Adventure and plays only its duels." },
+        "adventureScreen": { "const": true, "description": "It also streams Adventure's screen." }
+      },
+      "required": ["type", "protocol", "forge", "player", "playerKey", "admin", "canCreateLobbies"],
+      "examples": [
+        { "type": "welcome", "protocol": 1, "forge": "2.0.17", "player": { "id": "p2", "name": "Ann" }, "playerKey": "bq1Zx0Yk7sT", "admin": false, "canCreateLobbies": true, "aiProfiles": ["Default", "Cautious"], "portraits": [{ "index": 0, "url": "/portrait?i=0" }], "scenes": { "backdrops": ["plains"], "music": { "match": ["match/match1"] } } }
+      ]
+    },
+    "server.forgeLoaded": {
+      "description": "Forge has loaded, for everyone whose `welcome` said `loading`. It has the fields that their `welcome` left out. What was asked meanwhile is answered now. Not sent when Forge had loaded before the connection.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "forgeLoaded" },
+        "aiProfiles": { "$ref": "#/$defs/aiProfiles" },
+        "vanguards": { "$ref": "#/$defs/vanguards" },
+        "portraits": { "$ref": "#/$defs/portraits" }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "forgeLoaded", "aiProfiles": ["Default", "Cautious"], "portraits": [{ "index": 0, "url": "/portrait?i=0" }] }]
+    },
+    "server.seated": {
+      "description": "The seat the player has now: after `welcome`, and whenever they are moved, as when their lobby's game starts. What the seat shows, such as a running game's `state`, follows. Both fields are null for a player with no seat.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "seated" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "table": { "type": ["integer", "null"], "description": "The table's number." },
+        "seat": { "type": ["integer", "null"], "description": "The seat, from 0 in the order of the game's seats." }
+      },
+      "required": ["type", "table", "seat"],
+      "examples": [{ "type": "seated", "table": 0, "seat": 1 }]
+    },
+    "client.setProfile": {
+      "description": "Changes the player's name or labels. What is left out stays. A name changed during a game shows from the next one.",
+      "x-role": "player",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "setProfile" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "$ref": "#/$defs/playerName" },
+        "bot": { "type": "boolean", "description": "As in `hello`." },
+        "llm": { "type": "boolean", "description": "As in `hello`." },
+        "portrait": { "type": ["integer", "null"], "minimum": 0, "maximum": 10000, "description": "As in `hello`. Null for none." },
+        "sideboard": { "type": "boolean", "description": "As in `hello`." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "setProfile", "name": "Ann" }]
+    }
+  }
+}

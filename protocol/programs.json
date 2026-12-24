@@ -1,0 +1,1686 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Extension programs",
+  "description": "An extension's program connects like any client, with the key the server gave it in `hello.extensionKey`. It then runs its own modes' games, and no others. The server asks it things as a game goes: each `ask` has a number, and the program sends the matching `answer` back with it. When the program stops, the server starts it again, repeats the questions it hasn't answered, and sends `modeGame` for each game being played.\n\nWhat a program may do is in its manifest's `uses`, and each message here says which it needs. Without it the error is `notAllowed`.\n\nIts manifest and what players see of a mode are under Extensions.",
+  "$defs": {
+    "gameSeat": {
+      "type": "object",
+      "description": "One seat of a game of a mode.",
+      "properties": {
+        "seat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "The seat, from 0 in the order of the game's seats."
+        },
+        "lobbySeat": {
+          "type": "integer",
+          "description": "Its seat in the lobby. Left out for a seat the program added."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name in the game."
+        },
+        "player": {
+          "type": "string",
+          "description": "The player's id. Left out for a seat of Forge's AI or of the program."
+        },
+        "playedBy": {
+          "enum": [
+            "player",
+            "ai",
+            "program"
+          ],
+          "description": "Who plays it."
+        }
+      },
+      "required": [
+        "seat",
+        "name",
+        "playedBy"
+      ]
+    },
+    "seatChange": {
+      "type": "object",
+      "description": "How a seat starts the game. What is left out stays as it is.",
+      "properties": {
+        "seat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "The seat, from 0 in the order of the game's seats."
+        },
+        "deck": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            {
+              "$ref": "decks.json#/$defs/decklist"
+            }
+          ],
+          "description": "Its deck: a deck's id, its cards, `random`, or `none`."
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "False when the deck isn't held to the mode's deck rules."
+        },
+        "team": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Its team. A seat without one is a team of its own."
+        },
+        "startingHand": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Cards in the opening hand."
+        },
+        "startingLife": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Starting life."
+        },
+        "battlefieldCards": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Cards it starts with on the battlefield: a name, or `Name|SET`."
+        },
+        "commandCards": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Cards it starts with in the command zone."
+        }
+      },
+      "required": [
+        "seat"
+      ]
+    },
+    "addedSeat": {
+      "type": "object",
+      "description": "A seat the program adds to a game, after the others.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Its name."
+        },
+        "playedBy": {
+          "enum": [
+            "ai",
+            "program"
+          ],
+          "description": "Who plays it: Forge's AI, or the program, with a connection of its own for the seat (`hello.extensionSeat`)."
+        },
+        "deck": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            {
+              "$ref": "decks.json#/$defs/decklist"
+            }
+          ],
+          "description": "Its deck: a deck's id, its cards, `random`, or `none`."
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "False when the deck isn't held to the mode's deck rules."
+        },
+        "team": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Its team. A seat without one is a team of its own."
+        },
+        "startingHand": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Cards in the opening hand."
+        },
+        "startingLife": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Starting life."
+        },
+        "battlefieldCards": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Cards it starts with on the battlefield: a name, or `Name|SET`."
+        },
+        "commandCards": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": "Cards it starts with in the command zone."
+        }
+      },
+      "required": [
+        "name",
+        "playedBy",
+        "deck"
+      ]
+    },
+    "server.askOptions": {
+      "description": "Sets the options of a lobby that is getting ready. For `setOptions`. It comes when a leader chooses your mode, and whenever they change an option or the number of seats. Answer with `answerOptions` within ten seconds, or the options stay as they are. The lobby can't start its game until then.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askOptions"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "mode": {
+          "type": "string",
+          "description": "The mode's id."
+        },
+        "options": {
+          "type": "object",
+          "description": "The options as they are now, by their ids. A `deck` option is as the leader chose it: an id or cards."
+        },
+        "seats": {
+          "type": "integer",
+          "description": "How many play in a game: the seats that aren't closed, or two in a tournament."
+        },
+        "data": {
+          "type": "object",
+          "description": "What your last answer about this lobby gave as `data`. Left out before the first, and after the lobby has played another mode."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "lobby",
+        "mode",
+        "options",
+        "seats"
+      ],
+      "examples": [
+        {
+          "type": "askOptions",
+          "ask": 4,
+          "lobby": "L1",
+          "mode": "three-coins",
+          "options": {
+            "coins": 3
+          },
+          "seats": 2
+        }
+      ]
+    },
+    "client.answerOptions": {
+      "description": "The options to change. What they are changed to isn't asked about again. An answer with an option or a value that the mode doesn't have changes nothing.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerOptions"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "boolean",
+              "string",
+              "object"
+            ]
+          },
+          "description": "The new values, by their ids. The options left out stay as they are."
+        },
+        "data": {
+          "type": "object",
+          "description": "Something to get back with the next question about this lobby, such as what the options were changed from. At most 20,000 characters as JSON."
+        }
+      },
+      "required": [
+        "type",
+        "ask"
+      ],
+      "examples": [
+        {
+          "type": "answerOptions",
+          "ask": 4,
+          "options": {
+            "coins": 2
+          }
+        }
+      ]
+    },
+    "server.askDeck": {
+      "description": "Someone chose this deck for a mode of yours. For `checkDeck`. Answer with `answerDeck` within ten seconds, or the deck counts as not checked.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askDeck"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "mode": {
+          "type": "string",
+          "description": "The mode's id."
+        },
+        "options": {
+          "type": "object",
+          "description": "The leader's choices, by the options' ids. A `deck` option has the deck's cards, whatever the leader chose it by. Cards that Forge doesn't have are in it too, by their names, for `registerCard`."
+        },
+        "deck": {
+          "$ref": "decks.json#/$defs/decklist"
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "mode",
+        "options",
+        "deck"
+      ],
+      "examples": [
+        {
+          "type": "askDeck",
+          "ask": 1,
+          "mode": "three-coins",
+          "options": {
+            "coins": 3
+          },
+          "deck": {
+            "name": "Elves",
+            "sections": {
+              "Main": [
+                {
+                  "name": "Forest",
+                  "count": 60
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "client.answerDeck": {
+      "description": "Whether the mode allows the deck.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerDeck"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether it does."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Why not, for the players to read."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "ok"
+      ],
+      "examples": [
+        {
+          "type": "answerDeck",
+          "ask": 1,
+          "ok": false,
+          "message": "A deck here has no more than 40 cards."
+        }
+      ]
+    },
+    "server.askLobby": {
+      "description": "A leader wants to start this game. For `checkLobby`. Answer with `answerLobby`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askLobby"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "mode": {
+          "type": "string",
+          "description": "The mode's id."
+        },
+        "options": {
+          "type": "object",
+          "description": "The leader's choices, by the options' ids. A `deck` option has the deck's cards, whatever the leader chose it by. Cards that Forge doesn't have are in it too, by their names, for `registerCard`."
+        },
+        "number": {
+          "type": "integer",
+          "description": "Which game of the lobby's series it is, from 1."
+        },
+        "data": {
+          "type": "object",
+          "description": "What the program last kept with `keepData`. Left out without any."
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gameSeat"
+          },
+          "description": "The game's seats."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "lobby",
+        "mode",
+        "options",
+        "number",
+        "seats"
+      ],
+      "examples": [
+        {
+          "type": "askLobby",
+          "ask": 2,
+          "lobby": "L1",
+          "mode": "three-coins",
+          "options": {
+            "coins": 3
+          },
+          "number": 1,
+          "seats": [
+            {
+              "seat": 0,
+              "lobbySeat": 0,
+              "name": "Ann",
+              "player": "p1",
+              "playedBy": "player"
+            },
+            {
+              "seat": 1,
+              "lobbySeat": 1,
+              "name": "Forge",
+              "playedBy": "ai"
+            }
+          ]
+        }
+      ]
+    },
+    "client.answerLobby": {
+      "description": "Whether the game can start.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerLobby"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether it can."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Why not, for the players to read."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "ok"
+      ],
+      "examples": [
+        {
+          "type": "answerLobby",
+          "ask": 2,
+          "ok": true
+        }
+      ]
+    },
+    "server.askPrepare": {
+      "description": "A game is about to start. For `prepareGame`. Answer with `answerPrepare`, which says how each seat starts. In a tournament each match is asked about when it starts, and several can be open at once. It can take as long as you have a question open to a player, and otherwise thirty seconds.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askPrepare"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "mode": {
+          "type": "string",
+          "description": "The mode's id."
+        },
+        "options": {
+          "type": "object",
+          "description": "The leader's choices, by the options' ids. A `deck` option has the deck's cards, whatever the leader chose it by. Cards that Forge doesn't have are in it too, by their names, for `registerCard`."
+        },
+        "number": {
+          "type": "integer",
+          "description": "Which game of the lobby's series, or of the tournament's match, it is, from 1."
+        },
+        "match": {
+          "type": "integer",
+          "description": "In a tournament: which of its matches this is, from 1. Left out otherwise."
+        },
+        "data": {
+          "type": "object",
+          "description": "What the program last kept with `keepData`. Left out without any."
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gameSeat"
+          },
+          "description": "The game's seats."
+        },
+        "decks": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "decks.json#/$defs/decklist"
+              }
+            ]
+          },
+          "description": "Each seat's deck, as its player chose it."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "lobby",
+        "mode",
+        "options",
+        "number",
+        "seats",
+        "decks"
+      ],
+      "examples": [
+        {
+          "type": "askPrepare",
+          "ask": 3,
+          "lobby": "L1",
+          "mode": "three-coins",
+          "options": {
+            "coins": 3
+          },
+          "number": 1,
+          "seats": [
+            {
+              "seat": 0,
+              "lobbySeat": 0,
+              "name": "Ann",
+              "player": "p1",
+              "playedBy": "player"
+            },
+            {
+              "seat": 1,
+              "lobbySeat": 1,
+              "name": "Forge",
+              "playedBy": "ai"
+            }
+          ],
+          "decks": [
+            "precon:Elves",
+            "random"
+          ]
+        }
+      ]
+    },
+    "client.answerPrepare": {
+      "description": "How the game starts, or why it can't: with `message` it doesn't. The error is `setupFailed` when Forge can't play it so.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerPrepare"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Why not, for the players to read."
+        },
+        "seats": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "$ref": "#/$defs/seatChange"
+          },
+          "description": "What changes about the seats."
+        },
+        "addedSeats": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/addedSeat"
+          },
+          "description": "More seats."
+        },
+        "sharedTeamTurns": {
+          "type": "boolean",
+          "description": "Whether each team shares its life and turns."
+        }
+      },
+      "required": [
+        "type",
+        "ask"
+      ],
+      "examples": [
+        {
+          "type": "answerPrepare",
+          "ask": 3,
+          "seats": [
+            {
+              "seat": 0,
+              "startingLife": 30
+            }
+          ],
+          "addedSeats": [
+            {
+              "name": "The House",
+              "playedBy": "program",
+              "deck": "random"
+            }
+          ]
+        }
+      ]
+    },
+    "client.registerCard": {
+      "description": "Makes a card for the game that `askPrepare` asks about. For `prepareGame`. Send it before `answerPrepare`: the decks, `commandCards` and `battlefieldCards` in that answer can then have the card, by its name.\n\nThe card is only in that game. It isn't in the card list, other games don't have it, and the next game of the mode needs it registered again. Registering a name again replaces the card. A game can have up to 1,000.\n\nThe error is `badMessage` when Forge can't read the script or has a card with that name already, and `lateAnswer` when no game is being prepared under that number.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "registerCard" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "ask": { "type": "integer", "description": "The number of the `askPrepare`." },
+        "script": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "The card, in [Forge's card script language](https://github.com/Card-Forge/forge/wiki/Card-scripting-API). It needs a `Name` and `Types`."
+        },
+        "img": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The key of the picture to show it with, such as another card's `img` or a token's. Without it, the card has the picture with its name in the extension's `images` folder, if there is one."
+        }
+      },
+      "required": ["type", "ask", "script"],
+      "examples": [
+        {
+          "type": "registerCard",
+          "ref": 9,
+          "ask": 3,
+          "script": "Name:Walking Dead\nManaCost:no cost\nColors:black\nTypes:Creature Zombie\nPT:2/2\nOracle:",
+          "img": "t:b_2_2_zombie|M11|5|1"
+        }
+      ]
+    },
+    "server.askFirstTurn": {
+      "description": "A game's hands are kept and its first turn is about to begin. For `beforeFirstTurn`. The game waits for `answerFirstTurn`, so this is the time to change it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askFirstTurn"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "lobby",
+        "game"
+      ],
+      "examples": [
+        {
+          "type": "askFirstTurn",
+          "ask": 4,
+          "lobby": "L1",
+          "game": "20261125-143012-0003"
+        }
+      ]
+    },
+    "client.answerFirstTurn": {
+      "description": "The first turn can begin.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerFirstTurn"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        }
+      },
+      "required": [
+        "type",
+        "ask"
+      ],
+      "examples": [
+        {
+          "type": "answerFirstTurn",
+          "ask": 4
+        }
+      ]
+    },
+    "server.askGameOver": {
+      "description": "A game is over. For `series`. Answer with `answerGameOver`, which says whether another follows.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askGameOver"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "winners": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "The seats that won. Empty for a draw."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "lobby",
+        "game",
+        "winners"
+      ],
+      "examples": [
+        {
+          "type": "askGameOver",
+          "ask": 5,
+          "lobby": "L1",
+          "game": "20261125-143012-0003",
+          "winners": [
+            0
+          ]
+        }
+      ]
+    },
+    "client.answerGameOver": {
+      "description": "Whether the series goes on. The lobby's leader then starts its next game, and `askPrepare` comes again.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "answerGameOver"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "ask": {
+          "type": "integer",
+          "description": "The question's number, to answer with."
+        },
+        "goesOn": {
+          "type": "boolean",
+          "description": "Whether it does."
+        }
+      },
+      "required": [
+        "type",
+        "ask",
+        "goesOn"
+      ],
+      "examples": [
+        {
+          "type": "answerGameOver",
+          "ask": 5,
+          "goesOn": true
+        }
+      ]
+    },
+    "server.modeGame": {
+      "description": "A game of a mode of yours is being played. You get it as the game starts, and again for each one when you connect, as after a crash. It comes again when a seat changes hands, with the new player's id in `seats`. They have the notes of the one before.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "modeGame"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "mode": {
+          "type": "string",
+          "description": "The mode's id."
+        },
+        "options": {
+          "type": "object",
+          "description": "The leader's choices, by the options' ids. A `deck` option has the deck's cards, whatever the leader chose it by. Cards that Forge doesn't have are in it too, by their names, for `registerCard`."
+        },
+        "number": {
+          "type": "integer",
+          "description": "Which game of the lobby's series it is, from 1."
+        },
+        "data": {
+          "type": "object",
+          "description": "What the program last kept with `keepData`. Left out without any."
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gameSeat"
+          },
+          "description": "Its seats, with the ones you added."
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "mode",
+        "options",
+        "number",
+        "game",
+        "seats"
+      ],
+      "examples": [
+        {
+          "type": "modeGame",
+          "lobby": "L1",
+          "mode": "three-coins",
+          "options": {
+            "coins": 3
+          },
+          "number": 1,
+          "game": "20261125-143012-0003",
+          "seats": [
+            {
+              "seat": 0,
+              "lobbySeat": 0,
+              "name": "Ann",
+              "player": "p1",
+              "playedBy": "player"
+            },
+            {
+              "seat": 1,
+              "name": "The House",
+              "playedBy": "program"
+            }
+          ]
+        }
+      ]
+    },
+    "server.watchedGame": {
+      "description": "A game as it is now, with every card shown. For `watchGame`. It comes after each change, and last when the game is over.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "watchedGame"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "players": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Each seat's player id on the board, by seat."
+        },
+        "board": {
+          "$ref": "playing.json#/$defs/board"
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "game",
+        "players",
+        "board"
+      ],
+      "examples": [
+        {
+          "type": "watchedGame",
+          "lobby": "L1",
+          "game": "20261125-143012-0003",
+          "players": [
+            0,
+            1
+          ],
+          "board": {
+            "turn": 9,
+            "phase": "MAIN1",
+            "activePlayer": 1,
+            "activeTeam": [
+              1
+            ],
+            "gameOver": false,
+            "mulligan": false,
+            "players": [
+              {
+                "id": 1,
+                "name": "Ann",
+                "ai": false,
+                "life": 17,
+                "maxHand": 7,
+                "priority": true,
+                "lost": false,
+                "counts": {
+                  "Hand": 1,
+                  "Library": 40
+                },
+                "zones": {
+                  "Hand": [],
+                  "Battlefield": [
+                    {
+                      "id": 41,
+                      "hidden": false,
+                      "tapped": false,
+                      "controller": 1,
+                      "owner": 1,
+                      "zone": "Battlefield",
+                      "name": "Tuskguard Captain",
+                      "cost": "{2}{G}",
+                      "type": "Creature - Human Warrior",
+                      "text": "",
+                      "set": "KTK",
+                      "rarity": "Uncommon",
+                      "img": "c:Tuskguard Captain|KTK|1",
+                      "power": 2,
+                      "toughness": 5,
+                      "basePower": 2,
+                      "baseToughness": 5,
+                      "damage": 0,
+                      "sick": false
+                    }
+                  ]
+                },
+                "mana": {
+                  "G": 2
+                },
+                "opponents": [
+                  2
+                ]
+              }
+            ],
+            "stack": [],
+            "combat": {
+              "attackers": []
+            },
+            "selection": {
+              "targets": [],
+              "chosen": [],
+              "actionable": [
+                41
+              ]
+            },
+            "log": [
+              "Ann cast Tuskguard Captain."
+            ]
+          }
+        }
+      ]
+    },
+    "server.modeEnded": {
+      "description": "A lobby has stopped playing your mode: its games are over, or it closed. You can forget it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "modeEnded"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        }
+      },
+      "required": [
+        "type",
+        "lobby"
+      ],
+      "examples": [
+        {
+          "type": "modeEnded",
+          "lobby": "L1"
+        }
+      ]
+    },
+    "server.modeAnswer": {
+      "description": "A player answered a question of yours, or left the lobby without answering. For `questions`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "modeAnswer"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "question": {
+          "type": "string",
+          "description": "The question's id."
+        },
+        "player": {
+          "type": "string",
+          "description": "The player's id."
+        },
+        "choices": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The ids they chose, or null when they left."
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "question",
+        "player",
+        "choices"
+      ],
+      "examples": [
+        {
+          "type": "modeAnswer",
+          "lobby": "L1",
+          "question": "first",
+          "player": "p1",
+          "choices": [
+            "a"
+          ]
+        }
+      ]
+    },
+    "client.sendNote": {
+      "description": "Shows players a note, or changes one with the same id. For `notes`. Players keep it until the lobby's next game starts. With no title it is taken away.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "sendNote"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "to": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "description": "The ids of the players it is for. Everyone in the lobby unless given."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The note's id."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Its title."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What it says."
+        },
+        "data": {
+          "$ref": "extensions.json#/$defs/noteData"
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "id"
+      ],
+      "examples": [
+        {
+          "type": "sendNote",
+          "lobby": "L1",
+          "to": [
+            "p1"
+          ],
+          "id": "team",
+          "title": "You are on the blue team",
+          "text": "Nobody else knows."
+        }
+      ]
+    },
+    "client.askPlayer": {
+      "description": "Asks a player to choose. For `questions`. `modeAnswer` has the answer. A question with the same id is replaced.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "askPlayer"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The player's id."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The question's id."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "What it asks."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "More about it."
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "$ref": "extensions.json#/$defs/modeChoice"
+          },
+          "description": "What there is to choose."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "The fewest choices to make. 1 unless given."
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "The most. 1 unless given."
+        },
+        "data": {
+          "$ref": "extensions.json#/$defs/noteData"
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "to",
+        "id",
+        "title",
+        "choices"
+      ],
+      "examples": [
+        {
+          "type": "askPlayer",
+          "lobby": "L1",
+          "to": "p1",
+          "id": "first",
+          "title": "Which hand do you keep?",
+          "choices": [
+            {
+              "id": "a",
+              "label": "The left one"
+            },
+            {
+              "id": "b",
+              "label": "The right one"
+            }
+          ]
+        }
+      ]
+    },
+    "client.setStatus": {
+      "description": "Sets the line about the mode that everyone in the lobby sees (`lobby.status`), or takes it away with no text. For `status`.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setStatus"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500,
+          "description": "The line."
+        },
+        "data": {
+          "$ref": "extensions.json#/$defs/noteData"
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "text"
+      ],
+      "examples": [
+        {
+          "type": "setStatus",
+          "lobby": "L1",
+          "text": "Ann leads, one game to none."
+        }
+      ]
+    },
+    "client.sayInLobby": {
+      "description": "Says something in a lobby's chat, under a name of the mode's. For `chat`.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "sayInLobby"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Who says it."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "What to say."
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "name",
+        "text"
+      ],
+      "examples": [
+        {
+          "type": "sayInLobby",
+          "lobby": "L1",
+          "name": "The House",
+          "text": "Heads!"
+        }
+      ]
+    },
+    "client.keepData": {
+      "description": "Has the server keep something about a lobby, so that the program still has it after a crash. It comes back in `askLobby`, `askPrepare` and `modeGame`. For `keepData`. At most 200,000 characters as JSON.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "keepData"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "lobby": {
+          "$ref": "lobbies.json#/$defs/lobbyId"
+        },
+        "data": {
+          "type": "object",
+          "description": "What to keep, in place of what was kept before."
+        }
+      },
+      "required": [
+        "type",
+        "lobby",
+        "data"
+      ],
+      "examples": [
+        {
+          "type": "keepData",
+          "lobby": "L1",
+          "data": {
+            "wins": [
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    "client.endModeGame": {
+      "description": "Ends a game, with the seats that win it. For `endGame`. Without any it is a draw.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "endModeGame"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "winners": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "The seat, from 0 in the order of the game's seats."
+          },
+          "description": "The seats that win."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "What Forge's log says they won by."
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "winners",
+        "reason"
+      ],
+      "examples": [
+        {
+          "type": "endModeGame",
+          "game": "20261125-143012-0003",
+          "winners": [
+            0
+          ],
+          "reason": "Three heads in a row"
+        }
+      ]
+    },
+    "client.zoneCards": {
+      "description": "Asks for the cards in a seat's zone, every face shown, in Forge's order: a library's top card first. For `changeGame`. The error is `noGame` when no game of yours has the id.",
+      "x-role": "extension",
+      "x-answer": "zoneCards",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "zoneCards"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "seat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "The seat, from 0 in the order of the game's seats."
+        },
+        "zone": {
+          "$ref": "games.json#/$defs/zone"
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "seat",
+        "zone"
+      ],
+      "examples": [
+        {
+          "type": "zoneCards",
+          "game": "20261125-143012-0003",
+          "seat": 1,
+          "zone": "Library"
+        }
+      ]
+    },
+    "server.zoneCards": {
+      "description": "The cards in a seat's zone.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "zoneCards"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "seat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "The seat, from 0 in the order of the game's seats."
+        },
+        "zone": {
+          "$ref": "games.json#/$defs/zone"
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "playing.json#/$defs/card"
+          },
+          "description": "The cards, in order."
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "seat",
+        "zone",
+        "cards"
+      ],
+      "examples": [
+        {
+          "type": "zoneCards",
+          "game": "20261125-143012-0003",
+          "seat": 1,
+          "zone": "Library",
+          "cards": [
+            {
+              "id": 12,
+              "hidden": false,
+              "tapped": false,
+              "name": "Forest"
+            }
+          ]
+        }
+      ]
+    },
+    "client.setSVar": {
+      "description": "Gives a card a script variable, which a card script can test for. With it, your own cards can tell cards apart by something Forge's scripts can't see. For `changeGame`.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSVar"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "card": {
+          "type": "integer",
+          "description": "The card's id in the game."
+        },
+        "svar": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The variable's name: a letter, then letters and digits."
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1000,
+          "description": "Its value. `True` unless given."
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "card",
+        "svar"
+      ],
+      "examples": [
+        {
+          "type": "setSVar",
+          "game": "20261125-143012-0003",
+          "card": 12,
+          "svar": "IsRare"
+        }
+      ]
+    },
+    "client.moveCard": {
+      "description": "Moves a card to its owner's zone, to the top of a library. For `changeGame`.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "moveCard"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "card": {
+          "type": "integer",
+          "description": "The card's id in the game."
+        },
+        "zone": {
+          "$ref": "games.json#/$defs/zone"
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "card",
+        "zone"
+      ],
+      "examples": [
+        {
+          "type": "moveCard",
+          "game": "20261125-143012-0003",
+          "card": 12,
+          "zone": "Hand"
+        }
+      ]
+    },
+    "client.setHandSize": {
+      "description": "Changes a seat's hand size. For `changeGame`.",
+      "x-role": "extension",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setHandSize"
+        },
+        "ref": {
+          "$ref": "common.json#/$defs/ref"
+        },
+        "game": {
+          "$ref": "games.json#/$defs/game"
+        },
+        "seat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "The seat, from 0 in the order of the game's seats."
+        },
+        "max": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Their maximum hand size now."
+        },
+        "starting": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "What the maximum goes back to when an effect on it ends."
+        }
+      },
+      "required": [
+        "type",
+        "game",
+        "seat"
+      ],
+      "examples": [
+        {
+          "type": "setHandSize",
+          "game": "20261125-143012-0003",
+          "seat": 1,
+          "max": 5,
+          "starting": 5
+        }
+      ]
+    }
+  }
+}

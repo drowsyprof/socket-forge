@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Starting games",
+  "description": "Every game is played at a table. Each lobby's match has a table of its own, so several can play at once (Lobbies). The main table, `0`, is the admin's, and the admin sits at its first seat after connecting. Forge's own modes play there, and so do games that `startSoloGame` starts.\n\nWhen a game starts, everyone at the table gets `started` with the game's id, then `seats`. Every message about a game carries its id as `game`. A client drops messages about any other game than its table's latest.\n\nForge orders the players itself, people before its AI, and decides who goes first. A game waits for a person who isn't connected until they come back and answer.\n\n**Watching.** The first seat may be Forge's AI. The people on it then watch the game from that seat, seeing what its player may see. When Forge's AI plays every seat, the game pauses between moves so it can be followed, and the prompt's buttons pause and resume it.\n\n**Variants.** `variants` adds Forge's variants to a game:\n\n| Code | |\n| --- | --- |\n| `archenemy` | The seat `archenemy` names plays a scheme deck and starts at 40 life, against everyone else as a team. |\n| `rumble` | Archenemy Rumble: every seat plays a scheme deck and starts at 40 life. |\n| `planechase` | Every seat plays a planar deck, and has the planar die in its command zone to click. |\n| `vanguard` | Every seat plays a Vanguard avatar, which changes its life and hand size. |\n| `momir` | Momir Basic: every seat gets 60 basic lands and Momir Vig's avatar, and `deck` is ignored. |\n| `mojhosto` | As `momir`, with Jhoira's and Stonehewer Giant's avatars too. |\n\nA seat's schemes, planes and avatar are its deck's own when it has them, and random otherwise. Variants that Forge doesn't combine get `setupFailed`.",
+  "$defs": {
+    "table": { "type": "integer", "minimum": 0, "description": "The table's number." },
+    "game": { "type": "string", "description": "The game's id. Sorted as text, ids are in the order the games started." },
+    "mode": { "type": "string", "maxLength": 100, "description": "`constructed` (the default), `commander`, `draft`, `commanderDraft` or a format's code (Decks). It decides the starting life and the deck rules." },
+    "variants": { "type": "array", "items": { "enum": ["archenemy", "rumble", "planechase", "vanguard", "momir", "mojhosto"] }, "maxItems": 6, "description": "Forge's variants to add (Starting games)." },
+    "matchLength": { "enum": [1, 3, 5], "description": "The match's length: the best of this many. 1 unless given." },
+    "seatData": { "type": "object", "description": "Anything the client wants to keep with the seat, at most 4,096 characters as JSON. The server gives it back in `seats`." },
+    "startSeat": {
+      "type": "object",
+      "description": "One seat of a game to start.",
+      "properties": {
+        "deck": {
+          "description": "A deck's id from `decks`. Or the deck itself, by its cards: a printing Forge doesn't have becomes another of the same card, and a card it doesn't have fails the start. Or `random`: one of Forge's precons, legal in the game's `mode`. Or a deck Forge makes or picks, where the mode has no deck rules: `random:generated`, `random:user` (one of the saved decks) or `random:favorite`. Or `none`.",
+          "oneOf": [{ "type": "string", "maxLength": 300 }, { "$ref": "decks.json#/$defs/decklist" }]
+        },
+        "player": { "enum": ["human", "ai"], "description": "Who plays it: whoever sits there, or Forge's AI (the default)." },
+        "name": { "type": ["string", "null"], "maxLength": 40, "description": "The player's name in the game. Two seats can't have the same. Without one, a seat is named after its commander, or `nameDefault`, or `You`, `Player 2` and so on, and Forge's AI is `Forge`." },
+        "nameDefault": { "type": ["string", "null"], "maxLength": 40, "description": "For a person: the name when there is no `name` and no commander." },
+        "avatar": { "type": ["string", "null"], "maxLength": 300, "description": "For a person: the name of a card whose art is their picture when they have no commander." },
+        "portrait": { "type": ["integer", "null"], "minimum": -1, "description": "For a person: their picture, by its index in `welcome.portraits`." },
+        "aiProfile": { "type": ["string", "null"], "maxLength": 100, "description": "For Forge's AI: how it plays, from `welcome.aiProfiles`, or `random`. Without it, Forge's own setting." },
+        "sideboarding": { "type": "boolean", "description": "Whether the person is asked to sideboard between the games of a match. True unless given." },
+        "data": { "$ref": "#/$defs/seatData" },
+        "startingHand": { "type": ["integer", "null"], "minimum": 0, "maximum": 1000, "description": "The size of the opening hand, in place of the mode's." },
+        "startingLife": { "type": ["integer", "null"], "minimum": 1, "maximum": 1000000, "description": "The starting life, in place of the mode's." },
+        "commandCards": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 100, "description": "Cards the seat starts with in its command zone, each `Name` or `Name|SET`." },
+        "battlefieldCards": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 100, "description": "Cards it starts with on the battlefield, written the same way." },
+        "checked": { "type": "boolean", "description": "False keeps the seat's deck out of the mode's deck check." }
+      },
+      "required": ["deck"]
+    },
+    "timers": {
+      "type": "object",
+      "description": "How long people and bots may think. Forge's AI isn't limited. When someone's time is up, Socket Forge makes the smallest move for them and sends a `notice`: a question gets Forge's default answer, and a prompt its first button. Without a limit here there is none. An empty object takes the limits away.",
+      "properties": {
+        "decision": { "type": "integer", "minimum": 5, "maximum": 3600, "description": "Seconds for one decision." },
+        "turn": { "type": "integer", "minimum": 5, "maximum": 3600, "description": "Seconds for all of a player's decisions in one turn, whoever's turn it is." }
+      }
+    },
+    "gameSetup": {
+      "type": "object",
+      "description": "A game to start.",
+      "properties": {
+        "seats": { "type": "array", "items": { "$ref": "#/$defs/startSeat" }, "minItems": 2, "maxItems": 6 },
+        "mode": { "$ref": "#/$defs/mode" },
+        "allowIllegal": { "type": "boolean", "description": "Start even when a deck breaks the mode's deck rules." },
+        "twoHeadedGiant": { "type": "boolean", "description": "Two-Headed Giant, for exactly four seats: the first two against the last two." },
+        "teams": { "type": "array", "items": { "type": "integer" }, "maxItems": 6, "description": "A team number for each seat, for teams whose players have their own life and turns." },
+        "sharedTeamTurns": { "type": "boolean", "description": "With `teams`: each team shares its life and turns." },
+        "variants": { "$ref": "#/$defs/variants" },
+        "archenemy": { "type": "integer", "minimum": 0, "maximum": 5, "description": "The archenemy's seat. The first unless given." },
+        "avatars": { "type": "array", "items": { "type": ["string", "null"], "maxLength": 200 }, "maxItems": 6, "description": "For `vanguard`: each seat's avatar, from `welcome.vanguards`. Null or empty for its deck's own, or a random one." },
+        "games": { "$ref": "#/$defs/matchLength" },
+        "timers": { "$ref": "#/$defs/timers" },
+        "sideboarding": { "type": "boolean", "description": "Whether players sideboard between the games of a match. True unless given. Forge asks only where its rules allow it, which Commander's don't." },
+        "rules": { "$ref": "server.json#/$defs/rules", "description": "The game's rules. What is left out is as in Forge's settings." }
+      },
+      "required": ["seats"]
+    },
+    "seat": {
+      "type": "object",
+      "description": "One seat of a game that is being played.",
+      "properties": {
+        "seat": { "type": "integer" },
+        "name": { "type": "string" },
+        "player": { "enum": ["human", "ai"] },
+        "deck": { "type": "string", "description": "The name of the deck." },
+        "connected": { "type": "boolean", "description": "For a person's seat: whether someone is connected on it." },
+        "aiProfile": { "type": "string" },
+        "data": { "$ref": "#/$defs/seatData" }
+      },
+      "required": ["seat", "player"]
+    },
+    "client.startSoloGame": {
+      "description": "Starts a game at the main table, for the admin alone or with the players they put there with `sit`. For a game with others, a lobby is simpler. A game that is running there ends first. Everyone at the table gets `started` and `seats`. When a deck breaks the mode's rules the error is `illegalDeck`. Any other start that fails gets `setupFailed`. A game that Forge refuses only as it begins gets `setupFailed` after `started`.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "startSoloGame" }, "ref": { "$ref": "common.json#/$defs/ref" }, "setup": { "$ref": "#/$defs/gameSetup" } },
+      "required": ["type", "setup"],
+      "examples": [{ "type": "startSoloGame", "setup": { "mode": "commander", "games": 3, "seats": [{ "deck": "mine:commander/Atraxa", "player": "human", "name": "Ann" }, { "deck": "random", "player": "ai", "aiProfile": "Default" }] } }]
+    },
+
+    "client.sit": {
+      "description": "Puts a player on a seat, with all their connections, and sends them `seated`. They leave the seat they had. The error is `noGame` for a table that isn't open.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "sit" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "player": { "type": "string", "maxLength": 100, "description": "The player's id. The admin themself unless given." },
+        "table": { "$ref": "#/$defs/table" },
+        "seat": { "type": "integer", "minimum": 0, "maximum": 5, "description": "The seat, from 0 in the order of the game's seats." }
+      },
+      "required": ["type", "table", "seat"],
+      "examples": [{ "type": "sit", "player": "p2", "table": 0, "seat": 1 }]
+    },
+    "server.started": {
+      "description": "A game started at your table. Drop what you show of the last one.",
+      "type": "object",
+      "properties": { "type": { "const": "started" }, "ref": { "$ref": "common.json#/$defs/ref" }, "game": { "$ref": "#/$defs/game" } },
+      "required": ["type", "game"],
+      "examples": [{ "type": "started", "game": "20261125-143012-0003" }]
+    },
+    "server.seats": {
+      "description": "Who plays which seat of your table's game. Sent as a game starts, and whenever someone connects, leaves or changes seats.",
+      "type": "object",
+      "properties": { "type": { "const": "seats" }, "ref": { "$ref": "common.json#/$defs/ref" }, "seats": { "type": "array", "items": { "$ref": "#/$defs/seat" }, "description": "The game's seats, in order." } },
+      "required": ["type", "seats"],
+      "examples": [{ "type": "seats", "seats": [{ "seat": 0, "name": "Ann", "player": "human", "deck": "Elves", "connected": true }, { "seat": 1, "name": "Forge", "player": "ai", "deck": "Abzan Siege", "aiProfile": "Default" }] }]
+    },
+    "client.nextSoloGame": {
+      "description": "Starts the next game of the main table's match, once a game of it is over and the match isn't. Forge first asks each person to sideboard, where the match allows it. Without a next game the error is `setupFailed`. Any other start ends the match.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "nextSoloGame" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "nextSoloGame" }]
+    },
+    "client.endSoloGame": {
+      "description": "Ends the main table's game for everyone still in it, as a draw. Open questions get Forge's own answers. When no game runs the error is `noGame`.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "endSoloGame" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "endSoloGame" }]
+    },
+    "client.cancelSetup": {
+      "description": "Stops what Forge is setting up: the questions before a game or an event, and a draft in progress.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "cancelSetup" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "cancelSetup" }]
+    },
+    "zone": { "enum": ["Library", "Hand", "Battlefield", "Graveyard", "Exile", "Command"], "description": "A place cards can be." }
+  }
+}

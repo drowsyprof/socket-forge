@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tournaments",
+  "description": "A lobby of the kind `tournament` plays one with three to sixteen seats, in which players and Forge's AI mix. Everyone meets one opponent at a time, and all the matches of a round are played at once.\n\n1. The leader sets `setup.kind` to `tournament`, `setup.tournament` to the system, and `setup.games` to the length of a match. Everyone chooses a deck, or has one from the lobby's draft, and sends `ready`. The leader sends `startGame`.\n2. Everyone keeps the deck they started with. The server pairs the round and seats each player at their match (`seated`), and the games follow as in any lobby. Forge's AIs play each other out of sight.\n3. When a match has another game to come, both players send `ready` for it.\n4. When a round is over the lobby is `between`. The next round starts when every player still in it is `ready`, or when the leader sends `nextGame`, which also starts the games that wait for someone.\n5. After the last round the lobby is back in `setup`. Its `tournament` stays until the leader starts something else or changes the kind.\n\n**The systems.** In `elimination` the loser of a match is out, and the first round has byes when the players don't fill the bracket. In `swiss` everyone plays every round, against someone with about as many points and nobody twice. In `roundRobin` everyone meets everyone.\n\n**Points.** A match won is 3 points and a drawn one is 1. A bye counts as a match won 2-0. Ties are broken as Magic's tournament rules do it: by the opponents' share of match points, then by the player's own share of game points, then by the opponents'. No share counts as less than 33%. A match goes on for up to two extra games when games are drawn, and is a draw after that. An elimination match goes on for up to four, and then goes to the player who was seeded higher.\n\n**Leaving.** Someone who leaves the lobby, or is removed, loses the match they are in and is out of the tournament. Two-Headed Giant, teams, Archenemy and other setups for more than two players can't be used.\n\n**An extension's mode** can be played in a tournament when it says so (`tournaments` in `welcome.modes`).\n\n**Saved tournaments.** A tournament is saved after every game, until it has been played to the end. The admin can go on with it later, even after a restart: `resumeTournament` opens a lobby whose seats are the places in it, and `startGame` plays on. Whoever sits down in a place plays on from there with its deck, and a player whose name is the place's gets it as they join. The leader can give a place to Forge's AI. A game that wasn't over is played again. The server keeps twenty of them, and the ones saved longest ago go first.",
+  "$defs": {
+    "tournamentSetup": {
+      "type": "object",
+      "description": "For the kind `tournament`: how it is played.",
+      "properties": {
+        "system": { "enum": ["elimination", "swiss", "roundRobin"], "description": "`swiss` unless given." },
+        "rounds": { "type": "integer", "minimum": 1, "maximum": 15, "description": "For `swiss`: how many rounds, at most as many as a round robin has. Enough for one undefeated player, and at least three, unless given." }
+      }
+    },
+    "tournament": {
+      "type": "object",
+      "description": "The lobby's tournament, while it is played and after it.",
+      "properties": {
+        "system": { "enum": ["elimination", "swiss", "roundRobin"] },
+        "games": { "$ref": "games.json#/$defs/matchLength" },
+        "round": { "type": "integer", "description": "The round being played, from 1." },
+        "rounds": { "type": "integer", "description": "How many rounds there are." },
+        "over": { "type": "boolean", "description": "Whether it has ended." },
+        "champion": { "type": "integer", "description": "The winner's place in `players`. Left out until there is one." },
+        "players": {
+          "type": "array",
+          "description": "Everyone who started it. The rest of the tournament names them by their place here, from 0.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "seat": { "type": "integer", "description": "Their seat in the lobby." },
+              "player": { "type": "string", "description": "The player's id. Left out for Forge's AI." },
+              "deck": { "$ref": "lobbies.json#/$defs/lobbyDeck" },
+              "left": { "const": true, "description": "They have left the tournament." }
+            },
+            "required": ["name", "seat", "deck"]
+          }
+        },
+        "matches": {
+          "type": "array",
+          "description": "The matches of each round so far.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "players": { "type": "array", "items": { "type": "integer" }, "description": "The two who meet, by their place in `players`. One alone has a bye." },
+                "state": { "enum": ["playing", "between", "over"], "description": "`between` while it waits for its players to be ready for the next game." },
+                "wins": { "type": "array", "items": { "type": "integer" }, "description": "How many games each has won, in the order of `players`." },
+                "draws": { "type": "integer", "description": "How many games were drawn." },
+                "winner": { "type": "integer", "description": "Who won it, by their place in `players`. Left out until it is over, and for a draw." },
+                "game": { "$ref": "games.json#/$defs/game", "description": "The id of its latest game. Forge's AIs' games have none." }
+              },
+              "required": ["players", "state", "wins", "draws"]
+            }
+          }
+        },
+        "standings": {
+          "type": "array",
+          "description": "The players by their place, best first.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "player": { "type": "integer", "description": "Their place in `players`." },
+              "rank": { "type": "integer", "description": "Their rank, from 1. Players who are level share one." },
+              "points": { "type": "integer" },
+              "wins": { "type": "integer", "description": "Matches won, byes among them." },
+              "losses": { "type": "integer" },
+              "draws": { "type": "integer" },
+              "byes": { "type": "integer" },
+              "opponentMatchWins": { "type": "number", "description": "The first tiebreaker, in percent. The tiebreakers are left out until the player has a result." },
+              "gameWins": { "type": "number", "description": "The second." },
+              "opponentGameWins": { "type": "number", "description": "The third." },
+              "out": { "type": "integer", "description": "In `elimination`: the round they were knocked out in." }
+            },
+            "required": ["player", "rank", "points", "wins", "losses", "draws", "byes"]
+          }
+        }
+      },
+      "required": ["system", "games", "round", "rounds", "over", "players", "matches", "standings"]
+    },
+    "savedTournament": {
+      "type": "object",
+      "description": "A tournament that wasn't played to the end.",
+      "properties": {
+        "id": { "type": "string", "description": "Its id, for `resumeTournament`." },
+        "name": { "type": "string", "description": "The name of the lobby it was played in." },
+        "saved": { "type": "integer", "description": "When it was last saved, in milliseconds since 1970." },
+        "mode": { "$ref": "games.json#/$defs/mode" },
+        "tournament": { "$ref": "#/$defs/tournament", "description": "How it stood. Its players have no ids, and `seat` is their seat in a lobby that goes on with it." }
+      },
+      "required": ["id", "name", "saved", "mode", "tournament"]
+    },
+    "client.listTournaments": {
+      "description": "Asks for the tournaments that weren't played to the end.",
+      "x-role": "admin",
+      "x-answer": "savedTournaments",
+      "type": "object",
+      "properties": { "type": { "const": "listTournaments" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listTournaments", "ref": 5 }]
+    },
+    "client.resumeTournament": {
+      "description": "Opens a lobby that goes on with a saved tournament. You lead it, and it isn't open to everyone until you say so. The error is `noTournament` when there is no such tournament, and `inLobby` when you are in a lobby or it is open in one already.",
+      "x-role": "admin",
+      "x-answer": "lobby",
+      "type": "object",
+      "properties": { "type": { "const": "resumeTournament" }, "ref": { "$ref": "common.json#/$defs/ref" }, "tournament": { "type": "string", "maxLength": 100, "description": "Its id." } },
+      "required": ["type", "tournament"],
+      "examples": [{ "type": "resumeTournament", "ref": 6, "tournament": "1766480000000" }]
+    },
+    "client.deleteTournament": {
+      "description": "Deletes a saved tournament.",
+      "x-role": "admin",
+      "x-answer": "savedTournaments",
+      "type": "object",
+      "properties": { "type": { "const": "deleteTournament" }, "ref": { "$ref": "common.json#/$defs/ref" }, "tournament": { "type": "string", "maxLength": 100, "description": "Its id." } },
+      "required": ["type", "tournament"],
+      "examples": [{ "type": "deleteTournament", "ref": 7, "tournament": "1766480000000" }]
+    },
+    "server.savedTournaments": {
+      "description": "The tournaments that weren't played to the end, the one saved last first.",
+      "type": "object",
+      "properties": { "type": { "const": "savedTournaments" }, "ref": { "$ref": "common.json#/$defs/ref" }, "tournaments": { "type": "array", "items": { "$ref": "#/$defs/savedTournament" }, "description": "The saved tournaments." } },
+      "required": ["type", "tournaments"],
+      "examples": [{ "type": "savedTournaments", "ref": 5, "tournaments": [] }]
+    }
+  }
+}

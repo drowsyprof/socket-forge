@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The server",
+  "description": "What the admin does with the server and the people on it, and Forge's own settings.\n\nThe server's settings are kept in `config.json` in its data folder, and can be changed there or with `changeSettings`. When the admin has several connections, all of them hear a change.",
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "description": "The server's settings.",
+      "properties": {
+        "listen": { "enum": ["this-computer", "network"], "description": "Who can reach the server: programs on this computer only, or the network too. `network` needs `access`." },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "access": { "enum": ["password", "open", null], "description": "What people on the network need to connect: the password, or nothing. Null while it isn't chosen." },
+        "password": { "type": ["string", "null"], "maxLength": 200, "description": "The password. It is kept when `access` changes." },
+        "frontend": { "type": ["string", "null"], "maxLength": 1000, "description": "A folder of web files to serve at the server's address." },
+        "origins": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 100, "description": "Other websites whose pages may connect, such as `https://play.example.com`. Pages of this computer and of the server itself always may." },
+        "shareSavedDecks": { "type": "boolean", "description": "Whether every player may see the decks saved on this computer. Otherwise they see Forge's precons." },
+        "playersCanCreateLobbies": { "type": "boolean", "description": "Whether everyone may create a lobby, or only the admin." },
+        "savedGames": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "How many games to keep (Saved games). 0 saves none." },
+        "limits": {
+          "type": "object",
+          "description": "What the server does at most at once.",
+          "properties": {
+            "connections": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Open connections, not counting the admin's." },
+            "lobbies": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Lobbies." },
+            "games": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Games that lobbies play. A tournament has one for each match of a round. The admin's own game doesn't count." },
+            "aiPlayers": { "type": "integer", "minimum": 0, "maximum": 600, "description": "Forge AI players in those games. They take most of the computer's work." }
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "description": "Forge's rules for a game.",
+      "properties": {
+        "mulligan": { "enum": ["London", "Vancouver", "Paris", "Original", "Houston"] },
+        "undo": { "enum": ["Free", "Single step", "Off"], "description": "How much a person may undo." },
+        "filteredHands": { "type": "boolean", "description": "Forge deals each player two opening hands and keeps the one whose number of lands is nearer the deck's average." },
+        "aiSideboarding": { "enum": ["AI", "Off", "Human For AI"], "description": "Between the games of a match, Forge's AI sideboards, keeps its deck, or has a person do it." },
+        "aiCheats": { "type": "boolean", "description": "A Forge AI whose profile cheats may rig its shuffles." },
+        "aiTimeout": { "type": "integer", "minimum": 1, "maximum": 3600, "description": "The most seconds Forge's AI takes over one decision. One of `ruleChoices.aiTimeout`." }
+      }
+    },
+    "client.getSettings": {
+      "description": "Asks for the server's settings.",
+      "x-role": "admin", "x-answer": "settings",
+      "type": "object",
+      "properties": { "type": { "const": "getSettings" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "getSettings" }]
+    },
+    "client.changeSettings": {
+      "description": "Changes some of the server's settings, and saves them. What is left out stays. When one is wrong none change, and the error is `badSetting`. `listen` and `port` count from the server's next start. The rest count at once.",
+      "x-role": "admin", "x-answer": "settings",
+      "type": "object",
+      "properties": { "type": { "const": "changeSettings" }, "ref": { "$ref": "common.json#/$defs/ref" }, "settings": { "$ref": "#/$defs/settings" } },
+      "required": ["type", "settings"],
+      "examples": [{ "type": "changeSettings", "settings": { "listen": "network", "access": "password", "password": "swordfish" } }]
+    },
+    "server.settings": {
+      "description": "The server's settings. The admin's other connections get it too when they change.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "settings": { "$ref": "#/$defs/settings" },
+        "needRestart": { "type": "array", "items": { "type": "string" }, "description": "The settings that were changed and count from the next start." },
+        "folders": {
+          "type": "object",
+          "description": "Where things are on the server's computer.",
+          "properties": {
+            "data": { "type": "string", "description": "The server's own folder, with `config.json` and the admin key." },
+            "forge": { "type": "string", "description": "Forge's decks, saves and preferences." },
+            "forgeCache": { "type": "string", "description": "Forge's card pictures and other downloads." }
+          },
+          "required": ["data", "forge", "forgeCache"]
+        }
+      },
+      "required": ["type", "settings", "needRestart", "folders"],
+      "examples": [{ "type": "settings", "settings": { "listen": "this-computer", "port": 7171, "access": null, "password": null, "frontend": null, "origins": [], "shareSavedDecks": false, "playersCanCreateLobbies": true, "savedGames": 100, "limits": { "connections": 50, "lobbies": 10, "games": 6, "aiPlayers": 12 } }, "needRestart": [], "folders": { "data": "/home/ann/.local/share/socket-forge", "forge": "/home/ann/.forge", "forgeCache": "/home/ann/.cache/forge" } }]
+    },
+    "client.getPlayers": {
+      "description": "Asks who is here.",
+      "x-role": "admin", "x-answer": "players",
+      "type": "object",
+      "properties": { "type": { "const": "getPlayers" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "getPlayers" }]
+    },
+    "server.players": {
+      "description": "Everyone who is connected, and everyone who is banned. The admin gets it whenever it changes, without asking.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "players" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "players": {
+          "type": "array",
+          "description": "The players, in the order they first came.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "bot": { "const": true },
+              "llm": { "const": true },
+              "portrait": { "type": "integer" },
+              "here": { "type": "boolean", "description": "Whether they are connected now." },
+              "admin": { "const": true },
+              "banned": { "const": true }
+            },
+            "required": ["id", "name", "here"]
+          }
+        }
+      },
+      "required": ["type", "players"],
+      "examples": [{ "type": "players", "players": [{ "id": "p1", "name": "Player 1", "here": true, "admin": true }, { "id": "p2", "name": "Ann", "here": true }] }]
+    },
+    "client.kick": {
+      "description": "Removes a player: they lose their seat and leave their lobby, and their connections get the error `kicked` and close. They can connect again. The error is `noPlayer` for an id nobody has, and `notAllowed` for the admin's own.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "kick" }, "ref": { "$ref": "common.json#/$defs/ref" }, "player": { "type": "string", "maxLength": 100, "description": "The player's id." } },
+      "required": ["type", "player"],
+      "examples": [{ "type": "kick", "player": "p2" }]
+    },
+    "client.ban": {
+      "description": "Removes a player as `kick` does, with the error `banned`, and refuses their player key until the server stops. Someone who knows the password can still come back as a new player: to keep them out, change it, or replace the join code.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "ban" }, "ref": { "$ref": "common.json#/$defs/ref" }, "player": { "type": "string", "maxLength": 100, "description": "The player's id." } },
+      "required": ["type", "player"],
+      "examples": [{ "type": "ban", "player": "p2" }]
+    },
+    "client.peer": {
+      "description": "Turns the join code on or off. The admin's client lets people in with it over a peer-to-peer connection, which it carries to the server: each guest is a connection of its own, whose `hello` has the `code`. The code works until it is turned off or replaced, or the server stops. Players who are already in stay when it changes.",
+      "x-role": "admin", "x-answer": "peer",
+      "type": "object",
+      "properties": {
+        "type": { "const": "peer" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "on": { "type": "boolean", "description": "Whether there is a join code." },
+        "newCode": { "type": "boolean", "description": "Replaces the code, if there is one. Otherwise it stays the same." }
+      },
+      "required": ["type", "on"],
+      "examples": [{ "type": "peer", "on": true }]
+    },
+    "server.peer": {
+      "description": "Whether there is a join code, and what it is. The admin's other connections get it too when it changes.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "peer" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "on": { "type": "boolean", "description": "Whether there is a join code." },
+        "code": { "type": "string", "description": "The code for people to type. It has no I, L, O or U." }
+      },
+      "required": ["type", "on"],
+      "examples": [{ "type": "peer", "on": true, "code": "K7QM-2XHD-9TRW-4BNC" }]
+    },
+    "client.forgePrefs": {
+      "description": "Asks for Forge's settings that a client can offer. Forge keeps them in its own preferences file, which every Forge on the computer shares.",
+      "x-role": "admin", "x-answer": "forgePrefs",
+      "type": "object",
+      "properties": { "type": { "const": "forgePrefs" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "forgePrefs" }]
+    },
+    "client.setForgePrefs": {
+      "description": "Changes some of Forge's settings and saves them. What is left out stays. Every connection of the admin's then gets `forgePrefs`. The rules count from the next game. A value Forge hasn't got gets `badMessage`.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "setForgePrefs" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "rules": { "$ref": "#/$defs/rules" },
+        "ante": { "type": "object", "description": "As in the answer.", "properties": { "on": { "type": "boolean" }, "matchRarity": { "type": "boolean" }, "basicLands": { "type": "boolean" } } },
+        "art": { "type": "object", "description": "As in the answer.", "properties": { "preferred": { "type": "string", "maxLength": 100 }, "smart": { "type": "boolean" } } },
+        "imageLanguage": { "type": "string", "maxLength": 20, "description": "One of the choices' codes." },
+        "autoAiDecks": { "type": "boolean", "description": "As in the answer." },
+        "recordReplays": { "type": "boolean", "description": "As in the answer." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "setForgePrefs", "rules": { "undo": "Single step" }, "imageLanguage": "ja" }]
+    },
+    "server.forgePrefs": {
+      "description": "Forge's settings.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "forgePrefs" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "rules": { "$ref": "#/$defs/rules", "description": "The rules of every game whose start gives none, and of Forge's own modes." },
+        "ruleChoices": {
+          "type": "object",
+          "description": "What each rule can be.",
+          "properties": {
+            "mulligan": { "type": "array", "items": { "type": "string" } },
+            "undo": { "type": "array", "items": { "type": "string" } },
+            "aiSideboarding": { "type": "array", "items": { "type": "string" } },
+            "aiTimeout": { "type": "array", "items": { "type": "integer" } }
+          }
+        },
+        "ante": {
+          "type": "object",
+          "description": "Playing for ante, in Quest and Adventure.",
+          "properties": { "on": { "type": "boolean" }, "matchRarity": { "type": "boolean" }, "basicLands": { "type": "boolean" } }
+        },
+        "art": {
+          "type": "object",
+          "description": "Which printing Forge takes for a card when none is named.",
+          "properties": {
+            "preferred": { "type": "string", "description": "One of the `choices`' values." },
+            "smart": { "type": "boolean" },
+            "choices": { "type": "array", "items": { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } } } }
+          }
+        },
+        "imageLanguage": {
+          "type": "object",
+          "description": "The language Forge downloads card pictures in, where there is a printing in it.",
+          "properties": { "value": { "type": "string" }, "choices": { "type": "array", "items": { "type": "object", "properties": { "code": { "type": "string" }, "name": { "type": "string" } } } } }
+        },
+        "autoAiDecks": { "type": "boolean", "description": "A random deck for Forge's AI prefers decks the AI plays well." },
+        "recordReplays": { "type": "boolean", "description": "Forge records each game with one human player as a replay for its own app." }
+      },
+      "required": ["type", "rules", "ruleChoices", "ante", "art", "imageLanguage", "autoAiDecks", "recordReplays"],
+      "examples": [{ "type": "forgePrefs", "rules": { "mulligan": "London", "undo": "Free", "filteredHands": false, "aiSideboarding": "AI", "aiCheats": false, "aiTimeout": 5 }, "ruleChoices": { "mulligan": ["London", "Paris"], "undo": ["Free", "Single step", "Off"], "aiSideboarding": ["AI", "Off", "Human For AI"], "aiTimeout": [5, 10] }, "ante": { "on": false, "matchRarity": false, "basicLands": false }, "art": { "preferred": "LATEST_ART_ALL_EDITIONS", "smart": false, "choices": [{ "value": "LATEST_ART_ALL_EDITIONS", "label": "Latest art, any set" }] }, "imageLanguage": { "value": "en", "choices": [{ "code": "en", "name": "English" }] }, "autoAiDecks": true, "recordReplays": true }]
+    },
+    "client.soundPrefs": {
+      "description": "Sets how loud Forge's own sounds and music are. Forge plays them only on Adventure's screen.",
+      "x-role": "admin", "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "soundPrefs" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "settings": {
+          "type": "object",
+          "description": "What is left out stays.",
+          "properties": { "sound": { "type": "boolean" }, "volume": { "type": "number", "minimum": 0, "maximum": 1 }, "musicVolume": { "type": "number", "minimum": 0, "maximum": 1 } }
+        }
+      },
+      "required": ["type", "settings"],
+      "examples": [{ "type": "soundPrefs", "settings": { "sound": true, "volume": 0.5, "musicVolume": 0.3 } }]
+    },
+    "client.lobbyRules": {
+      "description": "Asks what a game's rules would be with these changes to Forge's settings, every rule given. A value Forge hasn't got gets `badMessage`.",
+      "x-role": "player", "x-answer": "lobbyRules",
+      "type": "object",
+      "properties": { "type": { "const": "lobbyRules" }, "ref": { "$ref": "common.json#/$defs/ref" }, "rules": { "$ref": "#/$defs/rules" } },
+      "required": ["type"],
+      "examples": [{ "type": "lobbyRules", "rules": { "mulligan": "Paris" } }]
+    },
+    "server.lobbyRules": {
+      "description": "A game's rules in full.",
+      "type": "object",
+      "properties": { "type": { "const": "lobbyRules" }, "ref": { "$ref": "common.json#/$defs/ref" }, "rules": { "$ref": "#/$defs/rules" } },
+      "required": ["type", "rules"],
+      "examples": [{ "type": "lobbyRules", "rules": { "mulligan": "Paris", "undo": "Free", "filteredHands": false, "aiSideboarding": "AI", "aiCheats": false, "aiTimeout": 5 } }]
+    }
+  }
+}

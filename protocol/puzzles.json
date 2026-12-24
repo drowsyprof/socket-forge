@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Puzzles",
+  "description": "Forge comes with puzzles: a board that is already set up and a goal to reach, such as winning this turn, against Forge's AI. `listPuzzles` lists them and `startPuzzle` starts one.\n\nA puzzle is a game like any other once it starts. You are in seat 0 and Forge's AI is in seat 1. There are no opening hands and no mulligans, and you take the first turn as the puzzle sets it. A `Puzzle Goal` effect in your command zone wins or loses the game when the goal is met or missed. The game's state has the puzzle's fields in `puzzle`, so you can show its goal.\n\nA puzzle you win is saved as solved in Forge's own files, and the next `puzzles` has it as `completed`.",
+  "$defs": {
+    "puzzle": {
+      "description": "A puzzle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Names the puzzle, for `startPuzzle`." },
+        "name": { "type": "string", "description": "Its name, to show." },
+        "goal": {
+          "type": "string",
+          "enum": ["win", "survive", "destroy", "play", "control", "winBeforeOpponentsTurn"],
+          "description": "What to do. `win`: win by the end of the turn limit. `survive`: still be in the game when the turn after the limit begins. `destroy`: get the named permanents off the battlefield. `play`: put the named permanent onto the battlefield. `control`: gain control of the named permanents. `winBeforeOpponentsTurn`: win before the opponent's next turn begins."
+        },
+        "goalText": { "type": "string", "description": "The goal in Forge's words, to show." },
+        "turns": { "type": "integer", "description": "The number of the turn the goal must be reached by." },
+        "difficulty": { "type": "string", "description": "How hard it is, in Forge's words: `Common`, `Uncommon`, `Rare`, `Mythic` or `Special`." },
+        "description": { "type": "string", "description": "What the puzzle says about itself, with line breaks." },
+        "url": { "type": "string", "description": "Where the puzzle comes from." },
+        "humanControl": { "const": true, "description": "The player makes the opponent's decisions too, in place of Forge's AI." },
+        "completed": { "type": "boolean", "description": "The player has solved it before." },
+        "cards": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The card's name." },
+              "set": { "type": "string", "description": "Forge's code of the set, when the puzzle asks for a printing." }
+            },
+            "required": ["name"]
+          },
+          "description": "Up to six of its cards, to show as its picture: from your hand first, then your side of the board, then the opponent's. Tokens and basic lands are left out."
+        }
+      },
+      "required": ["id", "name", "goal", "goalText", "turns", "completed"]
+    },
+    "client.listPuzzles": {
+      "description": "Asks for the puzzles. Gets the error `setupFailed` when Forge's puzzle files can't be read.",
+      "x-role": "admin",
+      "x-answer": "puzzles",
+      "type": "object",
+      "properties": { "type": { "const": "listPuzzles" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listPuzzles", "ref": 1 }]
+    },
+    "client.startPuzzle": {
+      "description": "Starts a puzzle, in place of the game being played. `started` and the game follow. An unknown puzzle, or one Forge can't start, gets the error `setupFailed`.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "startPuzzle" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "puzzle": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The puzzle's `id`." }
+      },
+      "required": ["type", "puzzle"],
+      "examples": [{ "type": "startPuzzle", "ref": 2, "puzzle": "PS_GRN3" }]
+    },
+    "server.puzzles": {
+      "description": "The puzzles Forge has.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "puzzles" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "puzzles": { "type": "array", "items": { "$ref": "#/$defs/puzzle" }, "description": "Unsolved ones first, then by name." }
+      },
+      "required": ["type", "puzzles"],
+      "examples": [
+        {
+          "type": "puzzles",
+          "ref": 1,
+          "puzzles": [
+            {
+              "id": "PS_GRN3",
+              "name": "Possibility Storm - Guilds of Ravnica #03",
+              "goal": "win",
+              "goalText": "Win",
+              "turns": 1,
+              "difficulty": "Mythic",
+              "description": "Win this turn.",
+              "url": "https://www.possibilitystorm.com/",
+              "completed": false,
+              "cards": [{ "name": "Justice Strike" }, { "name": "Boros Guildgate", "set": "GRN" }]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

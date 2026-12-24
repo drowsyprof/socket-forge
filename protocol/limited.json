@@ -1,0 +1,541 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Limited",
+  "description": "Sealed pools, booster drafts and Winston drafts against Forge's AI, and Sealed games dealt as Jumpstart.\n\n`startLimited` makes an event. Forge first asks what to open: the block, the packs, the cube. Those questions come as `ask` messages with `setup` true, answered with `answer`. A Sealed event is then ready at once. A draft sends a `draft` for each pick, answered with `draftPick`. The finished event comes as `limitedEvent` with `new` true. `cancelSetup` stops the setup or the draft, and nothing is kept of it.\n\nAn event holds the player's pool and the decks of the AI players. The player builds a deck from the pool with `saveLimited`, and plays against the AI decks with `playLimited`. Events are Forge's own files, so one made here shows in Forge and the other way round.\n\n`startSealed` is separate: it deals each player a deck from a Jumpstart block and starts the game, and keeps no event.",
+  "$defs": {
+    "limitedKind": {
+      "type": "string",
+      "enum": ["sealed", "draft", "winston", "questDraft"],
+      "description": "The kind of event: a Sealed pool, a booster draft or a Winston draft. `questDraft` is the deck of the open quest's tournament, which `limitedEvents` doesn't list."
+    },
+    "limitedCard": {
+      "description": "A card, as one printing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The card's name, which decks use." },
+        "set": { "type": "string", "description": "Forge's code of the set this printing is from." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of the card this is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on this printing, when it has one of its own (the Godzilla cards)." },
+        "number": { "type": "string", "description": "The collector number, when Forge has one." },
+        "img": { "type": "string", "description": "The key of the picture, for `GET /img?key=`." },
+        "type": { "type": "string", "description": "The type line." },
+        "cost": { "type": "string", "description": "The mana cost (`{2}{W}{U}`). Empty for a card with none." },
+        "text": { "type": "string", "description": "The rules text, when the card has any." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`) or a planeswalker's starting loyalty (`4`)." },
+        "mv": { "type": "integer", "description": "The mana value." },
+        "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, letters of `WUBRG`." },
+        "group": {
+          "type": "string",
+          "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"],
+          "description": "The group a deck list shows it in. A land that is also a creature is a `creature`."
+        },
+        "rarity": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "MythicRare", "Special", "BasicLand", "Token", "Unknown"], "description": "The printing's rarity." },
+        "count": { "type": "integer", "description": "How many of it, in a deck's sections." },
+        "i": { "type": "integer", "description": "Its place in the pack, from 0, in a draft's `pack`. `draftPick` takes it." },
+        "free": { "const": true, "description": "In `commanders`: it can be the commander without being in the pool. It can't go in the main deck." },
+        "partner": { "const": true, "description": "In `commanders`: it can have a second commander." },
+        "partners": { "type": "array", "items": { "type": "string" }, "description": "In `commanders`: the names of the ones it can be paired with." }
+      },
+      "required": ["name", "set", "art", "img", "type", "cost", "mv", "colors", "identity", "group", "rarity"]
+    },
+    "limitedSections": {
+      "description": "A deck's three sections, each always there, each card with its `count`.",
+      "type": "object",
+      "properties": {
+        "Commander": { "type": "array", "items": { "$ref": "#/$defs/limitedCard" }, "description": "The commander, or commanders." },
+        "Main": { "type": "array", "items": { "$ref": "#/$defs/limitedCard" }, "description": "The main deck." },
+        "Sideboard": { "type": "array", "items": { "$ref": "#/$defs/limitedCard" }, "description": "The sideboard." }
+      },
+      "required": ["Commander", "Main", "Sideboard"]
+    },
+    "limitedDeckLine": {
+      "description": "A card of a deck as you send it.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name." },
+        "count": { "type": "integer", "minimum": 0, "maximum": 250, "description": "How many. 1 when left out." }
+      },
+      "required": ["name"]
+    },
+    "client.limitedEvents": {
+      "description": "Asks for the events there are.",
+      "x-role": "admin",
+      "x-answer": "limitedEvents",
+      "type": "object",
+      "properties": { "type": { "const": "limitedEvents" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "limitedEvents", "ref": 1 }]
+    },
+    "client.getLimited": {
+      "description": "Asks for one event, to build its deck. Gets the error `limitedFailed` when there is none by that name.",
+      "x-role": "admin",
+      "x-answer": "limitedEvent",
+      "type": "object",
+      "properties": {
+        "type": { "const": "getLimited" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The event's `kind`." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The event's `name`." }
+      },
+      "required": ["type", "kind", "name"],
+      "examples": [{ "type": "getLimited", "ref": 2, "kind": "draft", "name": "Core Set 2020 (M20) 2026-11-26 21.21" }]
+    },
+    "client.saveLimited": {
+      "description": "Saves the player's deck for an event. `limitedEvent` answers it, then `limitedEvents` follows.\n\nThe deck can hold each card as many times as the pool has it, and any number of Plains, Island, Swamp, Mountain, Forest and Wastes. The rest of the pool goes to the sideboard. Each card keeps its printing from the pool. A deck the pool can't make gets the error `limitedFailed`. The deck's size isn't checked until it is played, and `problem` says what is wrong with it.\n\nWhen the event is from a draft at a table, everyone also gets `decks`.",
+      "x-role": "admin",
+      "x-answer": "limitedEvent",
+      "type": "object",
+      "properties": {
+        "type": { "const": "saveLimited" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The event's `kind`." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The event's `name`." },
+        "main": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/limitedDeckLine" }, "description": "The main deck. Empty when left out." },
+        "commander": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/limitedDeckLine" },
+          "description": "The commander, or two that can be partners, for a Commander draft."
+        }
+      },
+      "required": ["type", "kind", "name"],
+      "examples": [
+        {
+          "type": "saveLimited",
+          "ref": 3,
+          "kind": "draft",
+          "name": "Core Set 2020 (M20) 2026-11-26 21.21",
+          "main": [{ "name": "Shock", "count": 2 }, { "name": "Mountain", "count": 8 }]
+        }
+      ]
+    },
+    "client.deleteLimited": {
+      "description": "Deletes an event, from Forge as well. Gets the error `limitedFailed` when there is none by that name.",
+      "x-role": "admin",
+      "x-answer": "limitedEvents",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deleteLimited" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The event's `kind`." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The event's `name`." }
+      },
+      "required": ["type", "kind", "name"],
+      "examples": [{ "type": "deleteLimited", "ref": 4, "kind": "draft", "name": "Core Set 2020 (M20) 2026-11-26 21.21" }]
+    },
+    "client.startLimited": {
+      "description": "Makes an event. Any setup or draft that is still going stops.\n\nForge's questions come first, as `ask` messages. Then a `booster` or `winston` event sends its first `draft`, and `limitedEvent` and `limitedEvents` when it is done. A `sealed` event has no `draft`: it goes straight to `limitedEvent` and `limitedEvents`.\n\nThe error is `setupCancelled` when a question is answered with nothing, and `setupFailed` when Forge can't make the event. After `cancelSetup`, or when another request takes its place, no event comes and `done` answers it if nothing else has.",
+      "x-role": "admin",
+      "x-answer": "draft",
+      "type": "object",
+      "properties": {
+        "type": { "const": "startLimited" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": {
+          "type": "string",
+          "enum": ["sealed", "booster", "winston"],
+          "description": "What to make: a Sealed pool, a booster draft or a Winston draft. The event of a `booster` has the kind `draft`."
+        },
+        "pool": {
+          "type": "string",
+          "enum": ["Full", "Block", "Prerelease", "FantasyBlock", "Custom", "Chaos", "Import"],
+          "description": "Where the cards come from. `Full`: every card. `Block`: a block or set, which is also where the Commander sets are, for a Commander draft. `Prerelease`: a prerelease, for `sealed` only. `FantasyBlock`: one of Forge's made-up blocks. `Custom`: Forge's cubes and custom drafts. `Chaos`: packs of many sets, for drafts only. `Import`: a cube from CubeCobra, whose id is asked for as text."
+        },
+        "block": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The name of the block, set or prerelease, so that isn't asked. Any other question still is."
+        }
+      },
+      "required": ["type", "kind", "pool"],
+      "examples": [
+        { "type": "startLimited", "ref": 5, "kind": "booster", "pool": "Block" },
+        { "type": "startLimited", "kind": "sealed", "pool": "Prerelease", "block": "Magic 2015 Prerelease" }
+      ]
+    },
+    "client.draftPick": {
+      "description": "Answers a `draft`. The next `draft` follows, or `limitedEvent` after the last pick. A pick that can't be used gets the same `draft` again, with `error`. Does nothing when no draft is going on.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draftPick" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "i": { "type": "integer", "minimum": 0, "description": "In a booster draft: the card to take, by its `i` in `pack`." },
+        "take": { "type": "boolean", "description": "In a Winston draft: true takes the pile, false passes it. Passing the last pile takes the top card of the deck." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "draftPick", "ref": 6, "i": 2 }, { "type": "draftPick", "take": true }]
+    },
+    "client.playLimited": {
+      "description": "Plays an event's deck against its AI decks: one game, or a run of several. `limitedRun` goes to everyone at the table, then `started` and the first game follow.\n\nThe error is `illegalDeck` when the deck breaks the event's rules (fewer than 40 cards), `limitedFailed` for an event or opponent that isn't there, and `setupFailed` when the game can't start.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "playLimited" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The event's `kind`." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The event's `name`." },
+        "opponent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Play one game against this AI deck: its place in the event's `opponents`, from 0. When left out, one is picked at random."
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Play a run of this many games instead, against the AI decks in order, never one twice. At most as many as there are AI decks. Ignored with `opponent`."
+        },
+        "allowIllegal": { "type": "boolean", "description": "Play even if the deck breaks the rules." }
+      },
+      "required": ["type", "kind", "name"],
+      "examples": [{ "type": "playLimited", "ref": 7, "kind": "draft", "name": "Core Set 2020 (M20) 2026-11-26 21.21", "rounds": 3 }]
+    },
+    "client.limitedNext": {
+      "description": "Starts the next round of the run, once this one is over. `limitedRun` goes to everyone at the table, then `started` and the game follow. Gets the error `limitedFailed` when there is no next round.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "limitedNext" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "limitedNext", "ref": 8 }]
+    },
+    "client.limitedQuit": {
+      "description": "Ends the run. A game still being played goes on, and isn't counted. Starting any other game ends the run too.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "limitedQuit" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "limitedQuit", "ref": 9 }]
+    },
+    "client.listBlocks": {
+      "description": "Asks for the Jumpstart blocks that `startSealed` can deal.",
+      "x-role": "admin",
+      "x-answer": "blocks",
+      "type": "object",
+      "properties": { "type": { "const": "listBlocks" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listBlocks", "ref": 10 }]
+    },
+    "client.startSealed": {
+      "description": "Deals each player a deck from a Jumpstart block and starts a game, in place of the one being played. You are in seat 0, and Forge's AI has the other seats.\n\nEach of your packets is asked for first, as an `ask` with `setup` true. The opponents' packets are chosen at random. Then `started` and the game follow. `cancelSetup`, or starting something else, stops it, and then no game follows. The error is `setupFailed` when a block can't be dealt.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "startSealed" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "block": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The block your packets come from: a `name` from `blocks`." },
+        "opponents": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": "The block of each opponent. There is one opponent for each."
+        }
+      },
+      "required": ["type", "block", "opponents"],
+      "examples": [{ "type": "startSealed", "ref": 11, "block": "Jumpstart 2025", "opponents": ["Jumpstart 2022"] }]
+    },
+    "server.limitedEvents": {
+      "description": "Every event, apart from a quest's tournament. Sent when asked for, and after a change.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "limitedEvents" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "enum": ["sealed", "draft", "winston"], "description": "The kind of event." },
+              "name": { "type": "string", "description": "Names the event, with `kind`." },
+              "opponents": { "type": "integer", "description": "How many AI decks it has." },
+              "deck": { "type": "integer", "description": "How many cards are in the player's main deck." },
+              "pool": { "type": "integer", "description": "How many cards the player has in all, with the basic lands added to the deck." },
+              "sets": { "type": "array", "items": { "type": "string" }, "description": "Forge's codes of the sets its cards are from, basic lands aside." },
+              "product": { "type": "string", "description": "What it was opened or drafted from. Left out when Forge's file doesn't say." },
+              "commander": { "const": true, "description": "The deck has a commander." },
+              "problem": { "type": "string", "description": "Why the deck can't be played yet, to show." }
+            },
+            "required": ["kind", "name", "opponents", "deck", "pool", "sets"]
+          },
+          "description": "The events."
+        }
+      },
+      "required": ["type", "events"],
+      "examples": [
+        {
+          "type": "limitedEvents",
+          "ref": 1,
+          "events": [
+            {
+              "kind": "draft",
+              "name": "Core Set 2020 (M20) 2026-11-26 21.21",
+              "opponents": 7,
+              "deck": 40,
+              "pool": 62,
+              "sets": ["M20"],
+              "product": "Core Set 2020 (M20)"
+            }
+          ]
+        }
+      ]
+    },
+    "server.limitedEvent": {
+      "description": "One event, with what a deck builder needs. Sent when asked for, after the deck is saved, and when an event has just been made.\n\nIn a Commander draft the deck needs a commander, one of `commanders`.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "limitedEvent" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The kind of event." },
+        "name": { "type": "string", "description": "Names the event, with `kind`." },
+        "sections": { "$ref": "#/$defs/limitedSections", "description": "The player's whole pool: the deck so far in `Main` (and `Commander`), and the rest in `Sideboard`." },
+        "mainMin": { "type": "integer", "description": "The fewest cards the main deck can have: 40, or 59 in a Commander draft." },
+        "commanderDraft": { "const": true, "description": "This is a Commander draft." },
+        "commanders": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/limitedCard" },
+          "description": "In a Commander draft: the cards that can be the commander, those in the pool first, then those that are free to take."
+        },
+        "opponents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "name": { "type": "string", "description": "The AI deck's name." }, "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`." } },
+            "required": ["name", "colors"]
+          },
+          "description": "The AI decks. `playLimited` takes a place in this list."
+        },
+        "problem": { "type": "string", "description": "Why the deck can't be played yet, to show." },
+        "new": { "const": true, "description": "The event has just been made." }
+      },
+      "required": ["type", "kind", "name", "sections", "opponents"],
+      "examples": [
+        {
+          "type": "limitedEvent",
+          "ref": 2,
+          "kind": "draft",
+          "name": "Core Set 2020 (M20) 2026-11-26 21.21",
+          "sections": {
+            "Commander": [],
+            "Main": [
+              {
+                "name": "Shock",
+                "set": "M20",
+                "art": 1,
+                "number": "160",
+                "img": "c:Shock|M20|1",
+                "type": "Instant",
+                "cost": "{R}",
+                "text": "Shock deals 2 damage to any target.",
+                "mv": 1,
+                "colors": "R",
+                "identity": "R",
+                "group": "instant",
+                "rarity": "Common",
+                "count": 2
+              }
+            ],
+            "Sideboard": [
+              {
+                "name": "Pacifism",
+                "set": "M20",
+                "art": 1,
+                "number": "32",
+                "img": "c:Pacifism|M20|1",
+                "type": "Enchantment - Aura",
+                "cost": "{1}{W}",
+                "text": "Enchant creature\nEnchanted creature can't attack or block.",
+                "mv": 2,
+                "colors": "W",
+                "identity": "W",
+                "group": "enchantment",
+                "rarity": "Common",
+                "count": 1
+              }
+            ]
+          },
+          "mainMin": 40,
+          "opponents": [{ "name": "AI 1", "colors": "WG" }],
+          "problem": "should have at least 40 cards"
+        }
+      ]
+    },
+    "server.draft": {
+      "description": "A pick to make in a draft against Forge's AI. Answer it with `draftPick`. The AI players pick in between.\n\nIn a booster draft, `pack` is the pack to pick from. In a Winston draft, it is the pile to take or pass.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draft" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "draft": { "type": "string", "enum": ["booster", "winston"], "description": "The kind of draft." },
+        "product": { "type": "string", "description": "What is being drafted, to show." },
+        "pack": { "type": "array", "items": { "$ref": "#/$defs/limitedCard" }, "description": "The cards to choose from, or the pile." },
+        "picked": { "$ref": "#/$defs/limitedSections", "description": "What the player has so far, in `Sideboard`." },
+        "round": { "type": "integer", "description": "Booster draft: the round, from 1." },
+        "rounds": { "type": "integer", "description": "Booster draft: how many rounds there are." },
+        "pick": { "type": "integer", "description": "Booster draft: the pick in this round, from 1." },
+        "pass": { "type": "string", "enum": ["left", "right"], "description": "Booster draft: the way this round's packs go around the table." },
+        "players": { "type": "integer", "description": "Booster draft: how many are drafting, the player included." },
+        "log": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Booster draft: what cards that affect the draft (such as those of Conspiracy) have done so far, oldest first, in Forge's words. Left out while there is nothing."
+        },
+        "notes": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } },
+          "description": "Booster draft: what the player has noted with such cards, by the card's name. The notes are kept with the deck, because some of those cards use them in games."
+        },
+        "pile": { "type": "integer", "description": "Winston draft: which pile this is, from 1." },
+        "piles": { "type": "integer", "description": "Winston draft: how many piles there are." },
+        "deckLeft": { "type": "integer", "description": "Winston draft: how many cards are left in the deck." },
+        "error": { "type": "string", "description": "Why the last `draftPick` couldn't be used, to show." }
+      },
+      "required": ["type", "draft", "pack", "picked"],
+      "examples": [
+        {
+          "type": "draft",
+          "draft": "booster",
+          "product": "Core Set 2020 (M20)",
+          "round": 1,
+          "rounds": 3,
+          "pick": 2,
+          "pass": "left",
+          "players": 8,
+          "pack": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "i": 0
+            }
+          ],
+          "picked": {
+            "Commander": [],
+            "Main": [],
+            "Sideboard": [
+              {
+                "name": "Pacifism",
+                "set": "M20",
+                "art": 1,
+                "number": "32",
+                "img": "c:Pacifism|M20|1",
+                "type": "Enchantment - Aura",
+                "cost": "{1}{W}",
+                "text": "Enchant creature\nEnchanted creature can't attack or block.",
+                "mv": 2,
+                "colors": "W",
+                "identity": "W",
+                "group": "enchantment",
+                "rarity": "Common",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "draft",
+          "draft": "winston",
+          "product": "Winston",
+          "pile": 1,
+          "piles": 3,
+          "deckLeft": 84,
+          "pack": [
+            {
+              "name": "Shock",
+              "set": "M20",
+              "art": 1,
+              "number": "160",
+              "img": "c:Shock|M20|1",
+              "type": "Instant",
+              "cost": "{R}",
+              "text": "Shock deals 2 damage to any target.",
+              "mv": 1,
+              "colors": "R",
+              "identity": "R",
+              "group": "instant",
+              "rarity": "Common",
+              "i": 0
+            }
+          ],
+          "picked": { "Commander": [], "Main": [], "Sideboard": [] }
+        }
+      ]
+    },
+    "server.limitedRun": {
+      "description": "Where a run of games with an event's deck stands. Everyone at the table gets it as each round starts, and again when its game ends.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "limitedRun" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "$ref": "#/$defs/limitedKind", "description": "The event's kind." },
+        "event": { "type": "string", "description": "The event's name." },
+        "round": { "type": "integer", "description": "The round, from 1." },
+        "rounds": { "type": "integer", "description": "How many rounds there are." },
+        "wins": { "type": "integer", "description": "Rounds won." },
+        "losses": { "type": "integer", "description": "Rounds lost. A draw counts as neither." },
+        "opponent": { "type": "integer", "description": "The AI deck this round is against: its place in the event's `opponents`, from 0." },
+        "opponents": { "type": "array", "items": { "type": "integer" }, "description": "The AI deck of every round, in order." },
+        "played": { "type": "boolean", "description": "This round's game has ended. `limitedNext` starts the next round." },
+        "over": { "type": "boolean", "description": "The last round has ended." }
+      },
+      "required": ["type", "kind", "event", "round", "rounds", "wins", "losses", "opponent", "opponents", "played", "over"],
+      "examples": [
+        {
+          "type": "limitedRun",
+          "ref": 7,
+          "kind": "draft",
+          "event": "Core Set 2020 (M20) 2026-11-26 21.21",
+          "round": 1,
+          "rounds": 3,
+          "wins": 0,
+          "losses": 1,
+          "opponent": 0,
+          "opponents": [0, 1, 2],
+          "played": true,
+          "over": false
+        }
+      ]
+    },
+    "server.blocks": {
+      "description": "The Jumpstart blocks that `startSealed` can deal.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "blocks" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "forge": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The block's name, for `startSealed`." },
+              "packs": { "type": "integer", "description": "How many packets make a deck." },
+              "packets": { "type": "integer", "description": "How many different packets there are to choose from." },
+              "missingPackets": { "type": "integer", "description": "How many more packets the block names that Forge can't open. They aren't offered." }
+            },
+            "required": ["name", "packs", "packets"]
+          },
+          "description": "The blocks, from the data Forge runs on."
+        }
+      },
+      "required": ["type", "forge"],
+      "examples": [{ "type": "blocks", "ref": 10, "forge": [{ "name": "Jumpstart 2025", "packs": 2, "packets": 119, "missingPackets": 2 }] }]
+    }
+  }
+}

@@ -1,0 +1,290 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gauntlets",
+  "description": "A gauntlet is the player's deck against a run of opponents played by Forge's AI, one round each, with a match in each round. Losing a round's match ends the gauntlet.\n\n`listGauntlets` lists the player's saved gauntlets and Forge's own contests. `startGauntlet` makes a new one and starts its first round. After each game, `gauntlet` says in `outcome` what comes next: `playGauntlet` goes on, and `quitGauntlet` leaves.\n\nThe player is in seat 0 and the round's opponent in seat 1. Gauntlets are Forge's own files, so one started here shows in Forge and the other way round. Forge saves a gauntlet at the end of a round's match, not between its games. A game cut off by starting another isn't counted.",
+  "$defs": {
+    "gauntletDeckType": {
+      "type": "string",
+      "enum": [
+        "CUSTOM_DECK",
+        "PRECONSTRUCTED_DECK",
+        "QUEST_OPPONENT_DECK",
+        "COLOR_DECK",
+        "STANDARD_COLOR_DECK",
+        "STANDARD_CARDGEN_DECK",
+        "MODERN_COLOR_DECK",
+        "PIONEER_CARDGEN_DECK",
+        "HISTORIC_CARDGEN_DECK",
+        "MODERN_CARDGEN_DECK",
+        "LEGACY_CARDGEN_DECK",
+        "VINTAGE_CARDGEN_DECK",
+        "PAUPER_CARDGEN_DECK",
+        "THEME_DECK",
+        "COMMANDER_DECK",
+        "PRECON_COMMANDER_DECK",
+        "RANDOM_COMMANDER_DECK"
+      ],
+      "description": "Where an opponent's deck comes from. `CUSTOM_DECK` and `COMMANDER_DECK` are the player's own decks, `PRECONSTRUCTED_DECK` and `PRECON_COMMANDER_DECK` Forge's precons, and `QUEST_OPPONENT_DECK` the decks of Quest's duels. Forge builds the others: `COLOR_DECK`, `STANDARD_COLOR_DECK`, `MODERN_COLOR_DECK` and `RANDOM_COMMANDER_DECK` at random, `THEME_DECK` around a theme, and the `CARDGEN` ones after the decks people play in that format."
+    },
+    "gauntletRound": {
+      "description": "One round of a gauntlet: an opponent.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The opponent, to show: the round's name, or its deck's where Forge left it blank. It can be empty." },
+        "won": { "type": "integer", "description": "How many games the player won, once the round has been played." },
+        "lost": { "type": "integer", "description": "How many games the player lost, once the round has been played." }
+      },
+      "required": ["name"]
+    },
+    "savedGauntlet": {
+      "description": "A saved gauntlet, or one of Forge's contests.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Names the gauntlet in requests." },
+        "title": { "type": "string", "description": "The name to show: `name` without the `LOCKED_` that Forge puts before a contest's." },
+        "kind": { "type": "string", "enum": ["gauntlet", "commander"], "description": "Whether it is played by Commander's rules." },
+        "deck": { "type": "string", "description": "The name of the player's deck. A gauntlet can have none yet." },
+        "completed": { "type": "integer", "description": "How many rounds have been won." },
+        "rounds": { "type": "integer", "description": "How many rounds there are." },
+        "timestamp": { "type": "string", "description": "When it was last played, as Forge writes it. For people to read." },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/gauntletRound" }, "description": "The opponents, in the order they are played." }
+      },
+      "required": ["name", "title", "kind", "completed", "rounds", "events"]
+    },
+    "client.listGauntlets": {
+      "description": "Asks for the saved gauntlets, Forge's contests and the choices for a new one. Gets the error `gauntletFailed` when Forge's files can't be read.",
+      "x-role": "admin",
+      "x-answer": "gauntlets",
+      "type": "object",
+      "properties": { "type": { "const": "listGauntlets" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "listGauntlets", "ref": 1 }]
+    },
+    "client.startGauntlet": {
+      "description": "Makes a gauntlet, saves it, and starts its first round in place of the game being played. `started`, `seats`, `gauntlet` and the game follow.\n\nThe error is `illegalDeck` when a Commander gauntlet has a deck that breaks Commander's rules, and `setupFailed` for anything else.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "startGauntlet" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": {
+          "type": "string",
+          "enum": ["quick", "commander", "custom", "contest"],
+          "description": "`quick`: Forge picks the opponents. It is named `Quick_1`, `Quick_2` and so on, and its file is deleted when it ends. `commander`: the same by Commander's rules, named `Commander_1`. `custom`: you choose each opponent's deck, and it is named `Custom_1`. `contest`: a copy of one of Forge's contests, named after it (`DotP Preconstructed_1`)."
+        },
+        "deck": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The id of the player's deck, from `decks`." },
+        "opponents": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 50,
+          "description": "For `quick` and `commander`: how many opponents. 3 when left out. The gauntlet can have fewer, as Forge skips a kind of deck it finds none of."
+        },
+        "deckTypes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": { "$ref": "#/$defs/gauntletDeckType" },
+          "description": "For `quick` and `commander`, which need it: the kinds of deck the opponents can have, from `deckTypes` in `gauntlets`. Forge picks one of them at random for each opponent."
+        },
+        "commander": { "type": "boolean", "description": "For `custom`: play it by Commander's rules." },
+        "decks": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 50,
+          "items": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "description": "For `custom`, which needs it: the ids of the opponents' decks, from `decks`, in the order they are played."
+        },
+        "contest": { "type": "string", "minLength": 1, "maxLength": 200, "description": "For `contest`, which needs it: the contest's `name` or `title`." },
+        "gamesPerMatch": {
+          "type": "integer",
+          "enum": [1, 3, 5],
+          "description": "Each round is the best of this many games. When left out, Forge's preference (`gamesPerMatch` in `gauntlets`)."
+        }
+      },
+      "required": ["type", "kind", "deck"],
+      "examples": [
+        {
+          "type": "startGauntlet",
+          "ref": 2,
+          "kind": "quick",
+          "deck": "mine:constructed/Infect",
+          "opponents": 3,
+          "deckTypes": ["PRECONSTRUCTED_DECK"],
+          "gamesPerMatch": 3
+        },
+        { "type": "startGauntlet", "kind": "custom", "deck": "mine:constructed/Swarm", "decks": ["mine:constructed/Infect", "precon:Air Forces", "precon:Abzan Siege"] },
+        { "type": "startGauntlet", "kind": "contest", "deck": "mine:constructed/Swarm", "contest": "LOCKED_DotP Preconstructed" }
+      ]
+    },
+    "client.playGauntlet": {
+      "description": "Goes on with a gauntlet. When a round's match isn't over, this starts its next game. Otherwise it starts the round after the last one won. `started`, `seats`, `gauntlet` and the game follow. Gets the error `setupFailed` when it can't start, which includes a deck that breaks Commander's rules.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "playGauntlet" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The gauntlet's `name`." },
+        "deck": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The id of the player's deck, for a gauntlet that has none. The gauntlet keeps it. Ignored when it has one."
+        },
+        "gamesPerMatch": {
+          "type": "integer",
+          "enum": [1, 3, 5],
+          "description": "Each round from now on is the best of this many games. When left out, Forge's preference (`gamesPerMatch` in `gauntlets`). Ignored in the middle of a match."
+        }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "playGauntlet", "ref": 3, "name": "Quick_1" }]
+    },
+    "client.quitGauntlet": {
+      "description": "Leaves the gauntlet being played, after one of its games. In the middle of a round's match (`outcome` was `nextGame`), the gauntlet goes back to its first round. Otherwise it stays as it was saved.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": { "type": { "const": "quitGauntlet" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "quitGauntlet", "ref": 4 }]
+    },
+    "client.renameGauntlet": {
+      "description": "Renames a saved gauntlet, also while it is being played. A quick gauntlet with a new name is no longer deleted when it ends.\n\nGets the error `gauntletFailed` for a name that is empty, that starts with `LOCKED_`, or that a saved gauntlet already has. Upper and lower case count as the same, so a gauntlet's name can't be changed in case alone. Its own name, unchanged, is fine and does nothing.",
+      "x-role": "admin",
+      "x-answer": "gauntlets",
+      "type": "object",
+      "properties": {
+        "type": { "const": "renameGauntlet" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The gauntlet's `name`." },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The new name. Letters, digits, spaces, `-` and `_` are kept, and anything else is left out."
+        }
+      },
+      "required": ["type", "name", "to"],
+      "examples": [{ "type": "renameGauntlet", "ref": 5, "name": "Quick_1", "to": "Burn tour" }]
+    },
+    "client.deleteGauntlet": {
+      "description": "Deletes a saved gauntlet. Gets the error `gauntletFailed` when there is none with that name.",
+      "x-role": "admin",
+      "x-answer": "gauntlets",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deleteGauntlet" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The gauntlet's `name`." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "deleteGauntlet", "ref": 6, "name": "Quick_1" }]
+    },
+    "server.gauntlets": {
+      "description": "The gauntlets there are, and what a new one can be.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "gauntlets" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "saved": { "type": "array", "items": { "$ref": "#/$defs/savedGauntlet" }, "description": "The player's gauntlets, by name." },
+        "contests": { "type": "array", "items": { "$ref": "#/$defs/savedGauntlet" }, "description": "Forge's contests, by name. `startGauntlet` plays a copy of one." },
+        "deckTypes": {
+          "description": "The kinds of deck the opponents of a new gauntlet can have. The `CARDGEN` ones are there only when Forge has loaded its data for them.",
+          "type": "object",
+          "properties": {
+            "gauntlet": { "type": "array", "items": { "$ref": "#/$defs/gauntletDeckType" }, "description": "For `quick`." },
+            "commander": { "type": "array", "items": { "$ref": "#/$defs/gauntletDeckType" }, "description": "For `commander`." }
+          },
+          "required": ["gauntlet", "commander"]
+        },
+        "gamesPerMatch": { "type": "integer", "description": "Forge's preference for the number of games in a round." },
+        "minOpponents": { "type": "integer", "description": "The fewest opponents a new gauntlet can have." },
+        "maxOpponents": { "type": "integer", "description": "The most opponents a new gauntlet can have." }
+      },
+      "required": ["type", "saved", "contests", "deckTypes", "gamesPerMatch", "minOpponents", "maxOpponents"],
+      "examples": [
+        {
+          "type": "gauntlets",
+          "ref": 1,
+          "saved": [
+            {
+              "name": "Quick_1",
+              "title": "Quick_1",
+              "kind": "gauntlet",
+              "deck": "Infect",
+              "completed": 1,
+              "rounds": 3,
+              "timestamp": "11-26-26, 21:38",
+              "events": [{ "name": "Abzan Siege", "won": 2, "lost": 1 }, { "name": "Spellweaver" }, { "name": "Air Forces" }]
+            }
+          ],
+          "contests": [
+            {
+              "name": "LOCKED_DotP Preconstructed",
+              "title": "DotP Preconstructed",
+              "kind": "gauntlet",
+              "completed": 0,
+              "rounds": 2,
+              "events": [{ "name": "Teeth of the Predator" }, { "name": "Hands of Flame" }]
+            }
+          ],
+          "deckTypes": { "gauntlet": ["CUSTOM_DECK", "PRECONSTRUCTED_DECK"], "commander": ["COMMANDER_DECK", "PRECON_COMMANDER_DECK", "RANDOM_COMMANDER_DECK"] },
+          "gamesPerMatch": 3,
+          "minOpponents": 3,
+          "maxOpponents": 50
+        }
+      ]
+    },
+    "server.gauntlet": {
+      "description": "Where the gauntlet being played stands. Seat 0 gets it as each game starts, and again when the game ends, then with `outcome`.\n\nAt `complete` and `failed` the gauntlet is over. A quick gauntlet's file is deleted then, and any other goes back to its first round. This message shows it as it was before that.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "gauntlet" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "game": { "type": "string", "description": "The game's id." },
+        "name": { "type": "string", "description": "Names the gauntlet in requests." },
+        "title": { "type": "string", "description": "The name to show: `name` without the `LOCKED_` that Forge puts before a contest's." },
+        "kind": { "type": "string", "enum": ["gauntlet", "commander"], "description": "Whether it is played by Commander's rules." },
+        "deck": { "type": "string", "description": "The name of the player's deck. A gauntlet can have none yet." },
+        "completed": { "type": "integer", "description": "How many rounds have been won." },
+        "rounds": { "type": "integer", "description": "How many rounds there are." },
+        "timestamp": { "type": "string", "description": "When it was last played, as Forge writes it. For people to read." },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/gauntletRound" }, "description": "The opponents, in the order they are played." },
+        "round": { "type": "integer", "description": "The round this game is in, from 0: its place in `events`." },
+        "gamesPerMatch": { "type": "integer", "description": "Each round is the best of this many games." },
+        "games": {
+          "description": "The player's games in this round so far.",
+          "type": "object",
+          "properties": { "won": { "type": "integer", "description": "Games won." }, "lost": { "type": "integer", "description": "Games lost." } },
+          "required": ["won", "lost"]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["nextGame", "nextRound", "complete", "failed"],
+          "description": "What comes next, once the game is over. `nextGame`: the round's match isn't over, and `playGauntlet` starts its next game. `nextRound`: the round is won, and `playGauntlet` starts the next one. `complete`: the last round is won. `failed`: the round's match is lost."
+        }
+      },
+      "required": ["type", "game", "name", "title", "kind", "completed", "rounds", "events", "round", "gamesPerMatch", "games"],
+      "examples": [
+        {
+          "type": "gauntlet",
+          "game": "20261125-143012-6",
+          "name": "Quick_1",
+          "title": "Quick_1",
+          "kind": "gauntlet",
+          "deck": "Infect",
+          "completed": 1,
+          "rounds": 3,
+          "timestamp": "11-26-26, 21:38",
+          "events": [{ "name": "Abzan Siege", "won": 2, "lost": 1 }, { "name": "Spellweaver" }, { "name": "Air Forces" }],
+          "round": 0,
+          "gamesPerMatch": 3,
+          "games": { "won": 2, "lost": 1 },
+          "outcome": "nextRound"
+        }
+      ]
+    }
+  }
+}

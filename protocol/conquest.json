@@ -1,0 +1,1204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Planar Conquest",
+  "description": "Forge's Planar Conquest: a planeswalker travels a plane's map and battles the event on each square. Winning gives cards, new commanders and the way to other planes.\n\n`conquests` lists the saved conquests. `loadConquest` opens one, and when none is open, `conquest` opens the one played last. A new one is made in steps, each asking for the next step's choices: `conquestPlanes`, `conquestStartCommanders`, `conquestStartPlaneswalkers`, then `newConquest`. Conquests are Forge's own files, so one started here shows in Forge and the other way round.\n\n`conquest` has the map and everything on it. `conquestMove` walks to a square and `conquestBattle` battles its event. After a game, `conquestResult` has the choices `conquestEnd` takes. When the battle ends, `conquestRewards` has what it gave, then `conquestResult` comes with only `done`, then the answer to your request.\n\nA battle whose game is over also ends, as if with `quit`, when you send `conquest`, `loadConquest`, `newConquest`, `conquestMove`, `conquestBattle`, `conquestCommander`, `conquestPlaneswalker`, `conquestPlaneswalk`, `conquestPull`, `conquestExile` or `conquestRetrieve`. Its rewards then come before the answer.\n\nForge asks some things itself, such as the name of a new conquest and whether to exile cards. Those come as `ask` messages with `setup` true, answered with `answer`, before the answer to your request.\n\nA request that can't be done gets the error `conquestFailed`, whose `message` says why. A server that runs inside Forge's Adventure answers every request here with `setupFailed`.",
+  "$defs": {
+    "conquestCard": {
+      "description": "A card, as one printing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The card's name, which decks use." },
+        "set": { "type": "string", "description": "Forge's code of the set this printing is from." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of the card this is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on this printing, when it has one of its own (the Godzilla cards)." },
+        "number": { "type": "string", "description": "The collector number, when Forge has one." },
+        "img": { "type": "string", "description": "The key of the picture, for `GET /img?key=`." },
+        "type": { "type": "string", "description": "The type line." },
+        "cost": { "type": "string", "description": "The mana cost (`{2}{W}{U}`). Empty for a card with none." },
+        "text": { "type": "string", "description": "The rules text, when the card has any." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`) or a planeswalker's starting loyalty (`4`)." },
+        "mv": { "type": "integer", "description": "The mana value." },
+        "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, letters of `WUBRG`." },
+        "group": {
+          "type": "string",
+          "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"],
+          "description": "The group a deck list shows it in. A land that is also a creature is a `creature`."
+        },
+        "rarity": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "MythicRare", "Special", "BasicLand", "Token", "Unknown"], "description": "The printing's rarity." },
+        "count": { "type": "integer", "description": "How many of it, in a deck's sections." },
+        "selected": { "const": true, "description": "In `planeswalkers`: this is the current one." },
+        "shards": { "type": "integer", "description": "In a booster won: the player already had the card, and got this many Aether shards for it instead." }
+      },
+      "required": ["name", "set", "art", "img", "type", "cost", "mv", "colors", "identity", "group", "rarity"]
+    },
+    "conquestOwnedCard": {
+      "description": "A card in the collection, as one printing.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The card's name, which decks use." },
+        "set": { "type": "string", "description": "Forge's code of the set this printing is from." },
+        "art": { "type": "integer", "description": "Which of the set's pictures of the card this is, from 1." },
+        "flavorName": { "type": "string", "description": "The name printed on this printing, when it has one of its own (the Godzilla cards)." },
+        "number": { "type": "string", "description": "The collector number, when Forge has one." },
+        "img": { "type": "string", "description": "The key of the picture, for `GET /img?key=`." },
+        "type": { "type": "string", "description": "The type line." },
+        "cost": { "type": "string", "description": "The mana cost (`{2}{W}{U}`). Empty for a card with none." },
+        "retrieveCost": { "type": "integer", "description": "For a card in exile: the shards that retrieving it costs." },
+        "text": { "type": "string", "description": "The rules text, when the card has any." },
+        "pt": { "type": "string", "description": "A creature's power and toughness (`2/2`) or a planeswalker's starting loyalty (`4`)." },
+        "mv": { "type": "integer", "description": "The mana value." },
+        "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`. Empty for a colorless card." },
+        "identity": { "type": "string", "description": "Its color identity, letters of `WUBRG`." },
+        "group": {
+          "type": "string",
+          "enum": ["land", "creature", "planeswalker", "battle", "instant", "sorcery", "artifact", "enchantment", "other"],
+          "description": "The group a deck list shows it in. A land that is also a creature is a `creature`."
+        },
+        "rarity": { "type": "string", "enum": ["Common", "Uncommon", "Rare", "MythicRare", "Special", "BasicLand", "Token", "Unknown"], "description": "The printing's rarity." },
+        "value": { "type": "integer", "description": "The shards that exiling it gives. Left out for a card in exile." },
+        "exiled": { "const": true, "description": "It is in exile." }
+      },
+      "required": ["name", "set", "art", "img", "type", "cost", "mv", "colors", "identity", "group", "rarity"]
+    },
+    "conquestSections": {
+      "description": "A deck's three sections, each always there, each card with its `count`.",
+      "type": "object",
+      "properties": {
+        "Commander": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The commander, or commanders." },
+        "Main": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The main deck." },
+        "Sideboard": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The sideboard." }
+      },
+      "required": ["Commander", "Main", "Sideboard"]
+    },
+    "conquestDeckLine": {
+      "description": "A card of a deck as you send it.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name." },
+        "count": { "type": "integer", "minimum": 0, "maximum": 250, "description": "How many. 1 when left out." }
+      },
+      "required": ["name"]
+    },
+    "conquestSquare": {
+      "description": "A square on the map.",
+      "type": "object",
+      "properties": {
+        "region": { "type": "integer", "description": "The region, from 0." },
+        "row": { "type": "integer", "description": "The row in the region, from 0." },
+        "col": { "type": "integer", "description": "The column, from 0." }
+      },
+      "required": ["region", "row", "col"]
+    },
+    "conquestCardChoice": {
+      "description": "A card in the collection. Without `set` and `art`, the first printing with that name.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The card's name." },
+        "set": { "type": "string", "maxLength": 100, "description": "Forge's code of the printing's set." },
+        "art": { "type": "integer", "minimum": 0, "description": "The printing's `art`." }
+      },
+      "required": ["name"]
+    },
+    "conquestFilters": {
+      "description": "Which of the Aether's cards to look among.",
+      "type": "object",
+      "properties": {
+        "colors": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Letters of `WUBRG`: cards whose color identity is within them. Empty for colorless cards. The selected commander's color identity when left out."
+        },
+        "type": { "type": "string", "enum": ["CREATURE", "NONCREATURE_PERMANENT", "INSTANT_SORCERY"], "description": "The kind of card. `CREATURE` when left out." },
+        "rarity": {
+          "type": "string",
+          "enum": ["COMMON", "UNCOMMON", "RARE", "MYTHIC"],
+          "description": "The rarity to pull. A pull has a chance of a higher one. `COMMON` when left out."
+        },
+        "cmc": {
+          "type": "string",
+          "enum": ["CMC_LOW", "CMC_LOW_MID", "CMC_MID_HIGH", "CMC_HIGH"],
+          "description": "The mana value: `CMC_LOW` 0 to 3, `CMC_LOW_MID` (when left out) 2 to 5, `CMC_MID_HIGH` 4 to 7, `CMC_HIGH` 6 or more."
+        }
+      }
+    },
+    "conquestRewardStep": {
+      "description": "One thing a battle gave. Which fields it has goes by its `kind`.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["badge", "commander", "wheel", "booster", "shards", "emblems", "allPlanes", "chaos"],
+          "description": "`badge`: the event was conquered for the first time. `commander`: the whole region is conquered, which gives one of its commanders. `wheel`: the Chaos Wheel was spun, and what it gives follows. `booster`: a booster. `shards`: Aether shards. `emblems`: planeswalk emblems from the wheel. `allPlanes`: the wheel stopped at Planeswalk, but every plane is unlocked, so a chaos battle comes instead. `chaos`: a chaos battle waits, to start with `conquestBattle`."
+        },
+        "tier": { "type": "integer", "description": "`badge`: the tier that was conquered, from 0." },
+        "emblems": { "type": "integer", "description": "`badge`: how many planeswalk emblems it gave." },
+        "region": { "type": "string", "description": "`commander`: the region's name." },
+        "card": { "$ref": "#/$defs/conquestCard", "description": "`commander`: the commander." },
+        "shards": { "type": "integer", "description": "`commander`: the player already had the commander, and got this many Aether shards instead." },
+        "outcome": { "type": "string", "enum": ["booster", "double_booster", "shards", "double_shards", "planeswalk", "chaos"], "description": "`wheel`: where it stopped." },
+        "rotation": { "type": "number", "description": "`wheel`: the angle it stopped at, in degrees, 0 to -360." },
+        "n": { "type": "integer", "description": "`booster`: which one this is, from 1." },
+        "of": { "type": "integer", "description": "`booster`: how many there are." },
+        "cards": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/conquestCard" },
+          "description": "`booster`: its cards. One the player already had has the `shards` given for it."
+        },
+        "amount": { "type": "integer", "description": "`shards` and `emblems`: how many." },
+        "duplicates": { "const": true, "description": "`shards`: they are for the cards in the boosters before this that the player already had." }
+      },
+      "required": ["kind"]
+    },
+    "client.conquests": {
+      "description": "Asks for the saved conquests.",
+      "x-role": "admin",
+      "x-answer": "conquests",
+      "type": "object",
+      "properties": { "type": { "const": "conquests" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "conquests", "ref": 1 }]
+    },
+    "client.loadConquest": {
+      "description": "Opens a saved conquest. Forge opens it next time too.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "loadConquest" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The conquest's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "loadConquest", "ref": 2, "name": "Test Conquest 2" }]
+    },
+    "client.deleteConquest": {
+      "description": "Deletes a saved conquest. The open one can't be deleted during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquests",
+      "type": "object",
+      "properties": {
+        "type": { "const": "deleteConquest" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The conquest's name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "deleteConquest", "ref": 3, "name": "Test Conquest 2" }]
+    },
+    "server.conquests": {
+      "description": "The saved conquests.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquests" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "conquests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "The conquest's name." },
+              "progress": { "type": "string", "description": "The share of every plane's events that is conquered, such as `12%`." },
+              "cards": { "type": "integer", "description": "How many cards are unlocked." },
+              "shards": { "type": "integer", "description": "How many Aether shards the player has." },
+              "plane": {
+                "type": "string",
+                "description": "The plane the player is on, to show. This, `commander` and `planeswalker` can be missing when Forge can't read all of the save."
+              },
+              "commander": {
+                "description": "The selected commander. Null when Forge doesn't have the card any more.",
+                "oneOf": [{ "$ref": "#/$defs/conquestCard" }, { "type": "null" }]
+              },
+              "planeswalker": {
+                "description": "The current planeswalker. Null when Forge doesn't have the card any more.",
+                "oneOf": [{ "$ref": "#/$defs/conquestCard" }, { "type": "null" }]
+              },
+              "current": { "const": true, "description": "The one that was played last." }
+            },
+            "required": ["name", "progress", "cards", "shards"]
+          },
+          "description": "The conquests, by name."
+        }
+      },
+      "required": ["type", "conquests"],
+      "examples": [
+        {
+          "type": "conquests",
+          "ref": 1,
+          "conquests": [
+            {
+              "name": "Test Conquest 2",
+              "progress": "0%",
+              "cards": 41,
+              "shards": 3175,
+              "plane": "Innistrad",
+              "commander": {
+                "name": "Olivia Voldaren",
+                "set": "ISD",
+                "art": 1,
+                "number": "215",
+                "img": "c:Olivia Voldaren|ISD|1",
+                "type": "Legendary Creature - Vampire",
+                "cost": "{2}{B}{R}",
+                "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+                "pt": "3/3",
+                "mv": 4,
+                "colors": "BR",
+                "identity": "BR",
+                "group": "creature",
+                "rarity": "MythicRare"
+              },
+              "planeswalker": {
+                "name": "Sorin, Lord of Innistrad",
+                "set": "DKA",
+                "art": 1,
+                "number": "142",
+                "img": "c:Sorin, Lord of Innistrad|DKA|1",
+                "type": "Legendary Planeswalker - Sorin",
+                "cost": "{2}{W}{B}",
+                "text": "+1: Create a 1/1 black Vampire creature token with lifelink.",
+                "pt": "3",
+                "mv": 4,
+                "colors": "WB",
+                "identity": "WB",
+                "group": "planeswalker",
+                "rarity": "MythicRare"
+              },
+              "current": true
+            }
+          ]
+        }
+      ]
+    },
+    "client.conquestPlanes": {
+      "description": "Asks for the planes: where a new conquest can start, or where to planeswalk.",
+      "x-role": "admin",
+      "x-answer": "conquestPlanes",
+      "type": "object",
+      "properties": { "type": { "const": "conquestPlanes" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "conquestPlanes", "ref": 4 }]
+    },
+    "client.conquestStartCommanders": {
+      "description": "Asks for the commanders a new conquest on a plane can start with.",
+      "x-role": "admin",
+      "x-answer": "conquestStartCommanders",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestStartCommanders" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The plane's `name`." }
+      },
+      "required": ["type", "plane"],
+      "examples": [{ "type": "conquestStartCommanders", "ref": 5, "plane": "Innistrad" }]
+    },
+    "client.conquestStartPlaneswalkers": {
+      "description": "Asks for the planeswalkers a new conquest can start with, which goes by its commander's color identity.",
+      "x-role": "admin",
+      "x-answer": "conquestStartPlaneswalkers",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestStartPlaneswalkers" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The plane's `name`." },
+        "commander": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The commander's name." },
+        "set": { "type": "string", "maxLength": 100, "description": "The code of the commander's set. When left out, the first with that name." }
+      },
+      "required": ["type", "plane", "commander"],
+      "examples": [{ "type": "conquestStartPlaneswalkers", "ref": 6, "plane": "Innistrad", "commander": "Olivia Voldaren", "set": "ISD" }]
+    },
+    "client.newConquest": {
+      "description": "Makes a conquest and opens it. Forge asks for its name first, as an `ask` with the kind `input`. Then it builds the commander's deck from the plane's cards, and unlocks them. `conquest` comes with `new` true.\n\nGets the error `setupCancelled` when no name is given, and `conquestFailed` when the name is taken.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "newConquest" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The plane's `name`." },
+        "commander": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The commander's name, from `conquestStartCommanders`." },
+        "commanderSet": { "type": "string", "maxLength": 100, "description": "The code of the commander's set. When left out, the first with that name." },
+        "planeswalker": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The planeswalker's name, from `conquestStartPlaneswalkers`." },
+        "planeswalkerSet": { "type": "string", "maxLength": 100, "description": "The code of the planeswalker's set. When left out, the first with that name." }
+      },
+      "required": ["type", "plane", "commander", "planeswalker"],
+      "examples": [
+        {
+          "type": "newConquest",
+          "ref": 7,
+          "plane": "Innistrad",
+          "commander": "Olivia Voldaren",
+          "commanderSet": "ISD",
+          "planeswalker": "Sorin, Lord of Innistrad",
+          "planeswalkerSet": "DKA"
+        }
+      ]
+    },
+    "server.conquestPlanes": {
+      "description": "The planes a planeswalker can reach. A secret plane is there for a while after the event that opens it is won.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestPlanes" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "planes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "description": "Names the plane in requests." },
+              "label": { "type": "string", "description": "Its name, to show." },
+              "description": { "type": "string", "description": "What Forge says about it. It can be empty." },
+              "art": { "type": "array", "maxItems": 6, "items": { "$ref": "#/$defs/conquestCard" }, "description": "Up to six cards to show as its picture." },
+              "unlocked": { "type": "boolean", "description": "The player can go there. There only when a conquest is open." },
+              "current": { "const": true, "description": "The player is there." }
+            },
+            "required": ["name", "label", "description", "art"]
+          },
+          "description": "The planes."
+        },
+        "emblems": { "type": "integer", "description": "How many planeswalk emblems the player has. There only when a conquest is open." },
+        "unlockCost": { "type": "integer", "description": "How many emblems the next plane costs to unlock. There only when a conquest is open." }
+      },
+      "required": ["type", "planes"],
+      "examples": [
+        {
+          "type": "conquestPlanes",
+          "ref": 4,
+          "planes": [
+            {
+              "name": "Innistrad",
+              "label": "Innistrad",
+              "description": "A plane of gothic horror.",
+              "art": [
+                {
+                  "name": "Olivia Voldaren",
+                  "set": "ISD",
+                  "art": 1,
+                  "number": "215",
+                  "img": "c:Olivia Voldaren|ISD|1",
+                  "type": "Legendary Creature - Vampire",
+                  "cost": "{2}{B}{R}",
+                  "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+                  "pt": "3/3",
+                  "mv": 4,
+                  "colors": "BR",
+                  "identity": "BR",
+                  "group": "creature",
+                  "rarity": "MythicRare"
+                }
+              ],
+              "unlocked": true,
+              "current": true
+            }
+          ],
+          "emblems": 1,
+          "unlockCost": 5
+        }
+      ]
+    },
+    "server.conquestStartCommanders": {
+      "description": "The commanders a new conquest can start with.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestStartCommanders" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "string", "description": "The plane's name." },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The commanders." }
+      },
+      "required": ["type", "plane", "cards"],
+      "examples": [
+        {
+          "type": "conquestStartCommanders",
+          "ref": 5,
+          "plane": "Innistrad",
+          "cards": [
+            {
+              "name": "Olivia Voldaren",
+              "set": "ISD",
+              "art": 1,
+              "number": "215",
+              "img": "c:Olivia Voldaren|ISD|1",
+              "type": "Legendary Creature - Vampire",
+              "cost": "{2}{B}{R}",
+              "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+              "pt": "3/3",
+              "mv": 4,
+              "colors": "BR",
+              "identity": "BR",
+              "group": "creature",
+              "rarity": "MythicRare"
+            }
+          ]
+        }
+      ]
+    },
+    "server.conquestStartPlaneswalkers": {
+      "description": "The planeswalkers a new conquest can start with.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestStartPlaneswalkers" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "commander": { "type": "string", "description": "The commander's name." },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The planeswalkers, by name." }
+      },
+      "required": ["type", "commander", "cards"],
+      "examples": [
+        {
+          "type": "conquestStartPlaneswalkers",
+          "ref": 6,
+          "commander": "Olivia Voldaren",
+          "cards": [
+            {
+              "name": "Sorin, Lord of Innistrad",
+              "set": "DKA",
+              "art": 1,
+              "number": "142",
+              "img": "c:Sorin, Lord of Innistrad|DKA|1",
+              "type": "Legendary Planeswalker - Sorin",
+              "cost": "{2}{W}{B}",
+              "text": "+1: Create a 1/1 black Vampire creature token with lifelink.",
+              "pt": "3",
+              "mv": 4,
+              "colors": "WB",
+              "identity": "WB",
+              "group": "planeswalker",
+              "rarity": "MythicRare"
+            }
+          ]
+        }
+      ]
+    },
+    "client.conquest": {
+      "description": "Asks for the open conquest. The one played last is opened when none is.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": { "type": { "const": "conquest" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "conquest", "ref": 8 }]
+    },
+    "client.conquestMove": {
+      "description": "Walks to a square, along squares that are conquered. `conquest` comes with the `path`. Leaving a square whose event opened a secret plane closes that plane again. Gets the error `conquestFailed` for a square that is out of reach, or during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestMove" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "region": { "type": "integer", "minimum": 0, "description": "The square's region, from 0." },
+        "row": { "type": "integer", "minimum": 0, "description": "Its row, from 0." },
+        "col": { "type": "integer", "minimum": 0, "description": "Its column, from 0." }
+      },
+      "required": ["type", "region", "row", "col"],
+      "examples": [{ "type": "conquestMove", "ref": 9, "region": 0, "row": 1, "col": 0 }]
+    },
+    "client.conquestPlaneswalk": {
+      "description": "Goes to a plane that is unlocked, to the square the player last stood on there. A plane that isn't is unlocked instead, for `unlockCost` emblems, without going there. `conquest` answers it, then `conquestPlanes` follows. Gets the error `conquestFailed` without enough emblems, or during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestPlaneswalk" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The plane's `name`." }
+      },
+      "required": ["type", "plane"],
+      "examples": [{ "type": "conquestPlaneswalk", "ref": 10, "plane": "Zendikar" }]
+    },
+    "client.conquestStats": {
+      "description": "Asks for the conquest's statistics.",
+      "x-role": "admin",
+      "x-answer": "conquestStats",
+      "type": "object",
+      "properties": { "type": { "const": "conquestStats" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "conquestStats", "ref": 11 }]
+    },
+    "server.conquestStats": {
+      "description": "The conquest's statistics, as lines of text to show.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestStats" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "plane": { "type": "array", "items": { "type": "string" }, "description": "For the plane the player is on." },
+        "all": { "type": "array", "items": { "type": "string" }, "description": "For every plane." }
+      },
+      "required": ["type", "plane", "all"],
+      "examples": [{ "type": "conquestStats", "ref": 11, "plane": ["Aether Shards: 3175", "Planeswalk Emblems: 1"], "all": ["Aether Shards: 3175", "Planeswalk Emblems: 1"] }]
+    },
+    "server.conquest": {
+      "description": "The open conquest: the player, the map of the plane they are on, their commanders and planeswalkers. Sent when asked for, and after anything that changes it. When there is no conquest, only `none` is there.\n\nThe map is a stack of regions, the first at the bottom, each with the same number of rows and columns.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquest" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "none": { "const": true, "description": "There is no conquest to open." },
+        "name": { "type": "string", "description": "The conquest's name." },
+        "shards": { "type": "integer", "description": "How many Aether shards the player has." },
+        "emblems": { "type": "integer", "description": "How many planeswalk emblems the player has." },
+        "progress": { "type": "string", "description": "The share of every plane's events that is conquered, such as `12%`." },
+        "planeswalker": { "description": "The current planeswalker. Null when Forge doesn't have the card any more.", "oneOf": [{ "$ref": "#/$defs/conquestCard" }, { "type": "null" }] },
+        "plane": {
+          "description": "The plane the player is on.",
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "description": "The plane's name, for requests." },
+            "label": { "type": "string", "description": "Its name, to show." },
+            "rows": { "type": "integer", "description": "How many rows each region has." },
+            "cols": { "type": "integer", "description": "How many columns there are." },
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "description": "The region's name." },
+                  "colors": { "type": "string", "description": "Its colors, letters of `WUBRG`." },
+                  "art": { "$ref": "#/$defs/conquestCard", "description": "A card to show as its picture." }
+                },
+                "required": ["name", "colors"]
+              },
+              "description": "The regions, from the bottom of the map up."
+            }
+          },
+          "required": ["name", "label", "rows", "cols", "regions"]
+        },
+        "location": { "$ref": "#/$defs/conquestSquare", "description": "Where the planeswalker stands." },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "region": { "type": "integer", "description": "The square's region, from 0." },
+              "row": { "type": "integer", "description": "Its row, from 0." },
+              "col": { "type": "integer", "description": "Its column, from 0." },
+              "name": { "type": "string", "description": "The event's name." },
+              "description": { "type": "string", "description": "What Forge says about it." },
+              "opponent": { "type": "string", "description": "The opponent's name." },
+              "variants": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The variants the battle is played with: `commander`, `planechase`, `vanguard` or `planeswalker`."
+              },
+              "avatar": { "$ref": "#/$defs/conquestCard", "description": "The card that is the opponent's picture." },
+              "status": {
+                "type": "string",
+                "enum": ["conquered", "open", "fog"],
+                "description": "`conquered`: the player has won here. `open`: the player can go there, as it is next to a conquered square or is the plane's first. `fog`: out of reach."
+              },
+              "tier": { "type": "integer", "description": "The highest tier conquered: 0 common, 1 uncommon, 2 rare, 3 mythic. -1 for none." },
+              "wins": { "type": "integer", "description": "Battles won here." },
+              "losses": { "type": "integer", "description": "Battles lost here." }
+            },
+            "required": ["region", "row", "col", "name", "opponent", "variants", "status", "tier", "wins", "losses"]
+          },
+          "description": "The event on every square."
+        },
+        "commanders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "card": { "$ref": "#/$defs/conquestCard", "description": "The commander." },
+              "origin": { "type": "string", "description": "The plane and region it comes from, to show. It can be empty." },
+              "wins": { "type": "integer", "description": "Battles won." },
+              "losses": { "type": "integer", "description": "Battles lost." },
+              "deck": { "type": "integer", "description": "How many cards are in its deck, besides the commander." },
+              "problem": { "type": "string", "description": "Why its deck can't be played, to show." },
+              "selected": { "const": true, "description": "The one that battles." }
+            },
+            "required": ["card", "origin", "wins", "losses", "deck"]
+          },
+          "description": "The player's commanders."
+        },
+        "planeswalkers": { "type": "array", "items": { "$ref": "#/$defs/conquestCard" }, "description": "The planeswalkers the player has, without those in exile." },
+        "chaos": {
+          "description": "Chaos battles, which the Chaos Wheel brings.",
+          "type": "object",
+          "properties": {
+            "wins": { "type": "integer", "description": "Chaos battles won." },
+            "losses": { "type": "integer", "description": "Chaos battles lost." },
+            "pending": { "type": "boolean", "description": "A chaos battle waits. `conquestBattle` with `chaos` starts it." }
+          },
+          "required": ["wins", "losses", "pending"]
+        },
+        "battle": {
+          "description": "The battle that hasn't been ended yet.",
+          "type": "object",
+          "properties": {
+            "event": { "type": "string", "description": "The event's name." },
+            "opponent": { "type": "string", "description": "The opponent's name." },
+            "chaos": { "type": "boolean", "description": "It is a chaos battle." },
+            "over": { "type": "boolean", "description": "Its game has ended, and it waits for `conquestEnd`. When false, the game is being played." }
+          },
+          "required": ["event", "opponent", "chaos", "over"]
+        },
+        "stats": { "type": "array", "items": { "type": "string" }, "description": "The plane's statistics, as lines of text to show." },
+        "new": { "const": true, "description": "The conquest has just been made." },
+        "path": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/conquestSquare" },
+          "description": "After `conquestMove`: the squares walked, the last one where the planeswalker is now. Empty when it was already there."
+        }
+      },
+      "required": ["type"],
+      "examples": [
+        {
+          "type": "conquest",
+          "ref": 9,
+          "name": "Test Conquest 2",
+          "shards": 3175,
+          "emblems": 1,
+          "progress": "0%",
+          "planeswalker": {
+            "name": "Sorin, Lord of Innistrad",
+            "set": "DKA",
+            "art": 1,
+            "number": "142",
+            "img": "c:Sorin, Lord of Innistrad|DKA|1",
+            "type": "Legendary Planeswalker - Sorin",
+            "cost": "{2}{W}{B}",
+            "text": "+1: Create a 1/1 black Vampire creature token with lifelink.",
+            "pt": "3",
+            "mv": 4,
+            "colors": "WB",
+            "identity": "WB",
+            "group": "planeswalker",
+            "rarity": "MythicRare"
+          },
+          "plane": { "name": "Innistrad", "label": "Innistrad", "rows": 3, "cols": 3, "regions": [{ "name": "Kessig", "colors": "RG" }] },
+          "location": { "region": 0, "row": 1, "col": 0 },
+          "events": [
+            {
+              "region": 0,
+              "row": 0,
+              "col": 0,
+              "name": "Human Might",
+              "opponent": "Backwoods Survivalists",
+              "variants": [],
+              "status": "conquered",
+              "tier": 0,
+              "wins": 1,
+              "losses": 5
+            }
+          ],
+          "commanders": [
+            {
+              "card": {
+                "name": "Olivia Voldaren",
+                "set": "ISD",
+                "art": 1,
+                "number": "215",
+                "img": "c:Olivia Voldaren|ISD|1",
+                "type": "Legendary Creature - Vampire",
+                "cost": "{2}{B}{R}",
+                "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+                "pt": "3/3",
+                "mv": 4,
+                "colors": "BR",
+                "identity": "BR",
+                "group": "creature",
+                "rarity": "MythicRare"
+              },
+              "origin": "Innistrad - Stensia",
+              "wins": 1,
+              "losses": 5,
+              "deck": 40,
+              "selected": true
+            }
+          ],
+          "planeswalkers": [
+            {
+              "name": "Sorin, Lord of Innistrad",
+              "set": "DKA",
+              "art": 1,
+              "number": "142",
+              "img": "c:Sorin, Lord of Innistrad|DKA|1",
+              "type": "Legendary Planeswalker - Sorin",
+              "cost": "{2}{W}{B}",
+              "text": "+1: Create a 1/1 black Vampire creature token with lifelink.",
+              "pt": "3",
+              "mv": 4,
+              "colors": "WB",
+              "identity": "WB",
+              "group": "planeswalker",
+              "rarity": "MythicRare",
+              "selected": true
+            }
+          ],
+          "chaos": { "wins": 0, "losses": 0, "pending": false },
+          "stats": ["Aether Shards: 3175"],
+          "path": [{ "region": 0, "row": 1, "col": 0 }]
+        },
+        { "type": "conquest", "none": true }
+      ]
+    },
+    "client.conquestBattle": {
+      "description": "Battles the event where the planeswalker stands, or the chaos battle that waits, in place of the game being played. `started`, `seats` and the game follow, then `conquestResult`. The player is in seat 0 with the selected commander's deck, and Forge's AI is in seat 1. An event is one game, and a chaos battle the best of three.\n\nGets the error `conquestFailed` when the commander's deck breaks the rules, or while another battle is being played. When the game can't start, the error is `setupFailed` and `conquest` follows it.",
+      "x-role": "admin",
+      "x-answer": "done",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestBattle" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "chaos": { "type": "boolean", "description": "Start the chaos battle that waits." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "conquestBattle", "ref": 12 }, { "type": "conquestBattle", "chaos": true }]
+    },
+    "client.conquestEnd": {
+      "description": "Chooses what comes after a battle's game, from the `actions` of `conquestResult`.\n\n`quit` ends the battle: `conquestRewards`, `conquestResult` with `done`, then `conquest`. `retry` ends it in the same way and starts it again, so `started` and the game come in place of `conquest`. `continue` plays the next game of a chaos battle, and only `started` and the game follow. When no battle waits for this, only `conquest` comes.\n\nGets the error `conquestFailed` for an action that isn't on offer.",
+      "x-role": "admin",
+      "x-answer": "conquestRewards",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestEnd" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "action": { "type": "string", "enum": ["continue", "retry", "quit"], "description": "`quit` when left out." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "conquestEnd", "ref": 13, "action": "quit" }]
+    },
+    "server.conquestResult": {
+      "description": "A battle's game is over, and `conquestEnd` has to say what comes next. The win or loss has been saved. `conquest` follows.\n\nWhen the battle has been ended, this comes again with only `done`, so the choices can be taken away.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestResult" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "won": { "type": "boolean", "description": "The player won: the battle when it is over, or else this game." },
+        "matchOver": { "type": "boolean", "description": "The battle is over. False between the games of a chaos battle." },
+        "chaos": { "type": "boolean", "description": "It is a chaos battle." },
+        "event": { "type": "string", "description": "The event's name." },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "enum": ["continue", "retry", "quit"], "description": "The action." },
+              "label": { "type": "string", "description": "Forge's words for the button." }
+            },
+            "required": ["code", "label"]
+          },
+          "description": "What `conquestEnd` can choose. `continue`: play a chaos battle's next game. `retry`: battle a lost event again. `quit`: go back to the map, always there. Quitting a chaos battle before it is over loses it."
+        },
+        "done": { "const": true, "description": "The battle has been ended. No other field is there." }
+      },
+      "required": ["type"],
+      "examples": [
+        { "type": "conquestResult", "won": true, "matchOver": true, "chaos": false, "event": "Human Might", "actions": [{ "code": "quit", "label": "Great" }] },
+        { "type": "conquestResult", "done": true }
+      ]
+    },
+    "server.conquestRewards": {
+      "description": "What a battle gave, once it is ended. The player has it all already: show the steps one after another.\n\nThe first win of an event gives its badge, a commander when that completes the region, and a spin of the Chaos Wheel. Another win gives only the spin. A chaos battle won gives three boosters.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestRewards" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "event": { "type": "string", "description": "The event's name." },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/conquestRewardStep" }, "description": "What it gave, in order. Empty after a loss." }
+      },
+      "required": ["type", "event", "steps"],
+      "examples": [
+        {
+          "type": "conquestRewards",
+          "ref": 13,
+          "event": "Human Might",
+          "steps": [
+            { "kind": "badge", "tier": 0, "emblems": 1 },
+            { "kind": "wheel", "outcome": "booster", "rotation": -309.1 },
+            {
+              "kind": "booster",
+              "n": 1,
+              "of": 1,
+              "cards": [
+                {
+                  "name": "Riot Devils",
+                  "set": "ISD",
+                  "art": 1,
+                  "number": "156",
+                  "img": "c:Riot Devils|ISD|1",
+                  "type": "Creature - Devil",
+                  "cost": "{2}{R}",
+                  "pt": "2/3",
+                  "mv": 3,
+                  "colors": "R",
+                  "identity": "R",
+                  "group": "creature",
+                  "rarity": "Common",
+                  "shards": 100
+                }
+              ]
+            },
+            { "kind": "shards", "amount": 100, "duplicates": true }
+          ]
+        }
+      ]
+    },
+    "client.conquestCommander": {
+      "description": "Chooses the commander to battle with. Gets the error `conquestFailed` when its deck breaks the rules, or during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestCommander" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The commander's name." },
+        "set": { "type": "string", "maxLength": 100, "description": "The code of its set. When left out, the first with that name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "conquestCommander", "ref": 14, "name": "Olivia Voldaren", "set": "ISD" }]
+    },
+    "client.conquestPlaneswalker": {
+      "description": "Chooses the planeswalker, from `planeswalkers`.",
+      "x-role": "admin",
+      "x-answer": "conquest",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestPlaneswalker" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The planeswalker's name." },
+        "set": { "type": "string", "maxLength": 100, "description": "The code of its set. When left out, the first with that name." }
+      },
+      "required": ["type", "name"],
+      "examples": [{ "type": "conquestPlaneswalker", "ref": 15, "name": "Sorin, Lord of Innistrad", "set": "DKA" }]
+    },
+    "client.conquestDeck": {
+      "description": "Asks for a commander's deck.",
+      "x-role": "admin",
+      "x-answer": "conquestDeck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "commander": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The commander's name." },
+        "set": { "type": "string", "maxLength": 100, "description": "The code of its set. When left out, the first with that name." }
+      },
+      "required": ["type", "commander"],
+      "examples": [{ "type": "conquestDeck", "ref": 16, "commander": "Olivia Voldaren", "set": "ISD" }]
+    },
+    "client.saveConquestDeck": {
+      "description": "Saves a commander's deck. `conquestDeck` answers it, then `conquest` follows.\n\nA deck can hold each card as many times as the player has unlocked it, counting each printing once, and any number of Plains, Island, Swamp, Mountain, Forest and Wastes. Anything else gets the error `conquestFailed`, and so does saving during a battle, or before a battle whose game is over is ended. The deck's rules aren't checked here: `problem` says what is wrong.",
+      "x-role": "admin",
+      "x-answer": "conquestDeck",
+      "type": "object",
+      "properties": {
+        "type": { "const": "saveConquestDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "commander": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The commander's name. The deck keeps it." },
+        "set": { "type": "string", "maxLength": 100, "description": "The code of its set. When left out, the first with that name." },
+        "main": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/conquestDeckLine" }, "description": "The deck, without the commander." }
+      },
+      "required": ["type", "commander", "main"],
+      "examples": [
+        {
+          "type": "saveConquestDeck",
+          "ref": 17,
+          "commander": "Olivia Voldaren",
+          "set": "ISD",
+          "main": [{ "name": "Riot Devils", "count": 1 }, { "name": "Mountain", "count": 9 }]
+        }
+      ]
+    },
+    "server.conquestDeck": {
+      "description": "A commander's deck, and the cards that can go in it. A deck needs 40 cards besides the commander, with no more than one of each but basic lands.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestDeck" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "kind": { "const": "conquest", "description": "The kind of deck, for a deck editor that edits other kinds too." },
+        "name": { "type": "string", "description": "The deck's name, which is the commander's." },
+        "commander": { "$ref": "#/$defs/conquestCard", "description": "The commander." },
+        "sections": {
+          "$ref": "#/$defs/conquestSections",
+          "description": "The deck in `Commander` and `Main`. `Sideboard` has the unlocked cards that aren't in it, without those in exile."
+        },
+        "problem": { "type": "string", "description": "Why the deck can't be played, to show." }
+      },
+      "required": ["type", "kind", "name", "commander", "sections"],
+      "examples": [
+        {
+          "type": "conquestDeck",
+          "ref": 16,
+          "kind": "conquest",
+          "name": "Olivia Voldaren",
+          "commander": {
+            "name": "Olivia Voldaren",
+            "set": "ISD",
+            "art": 1,
+            "number": "215",
+            "img": "c:Olivia Voldaren|ISD|1",
+            "type": "Legendary Creature - Vampire",
+            "cost": "{2}{B}{R}",
+            "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+            "pt": "3/3",
+            "mv": 4,
+            "colors": "BR",
+            "identity": "BR",
+            "group": "creature",
+            "rarity": "MythicRare"
+          },
+          "sections": {
+            "Commander": [
+              {
+                "name": "Olivia Voldaren",
+                "set": "ISD",
+                "art": 1,
+                "number": "215",
+                "img": "c:Olivia Voldaren|ISD|1",
+                "type": "Legendary Creature - Vampire",
+                "cost": "{2}{B}{R}",
+                "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+                "pt": "3/3",
+                "mv": 4,
+                "colors": "BR",
+                "identity": "BR",
+                "group": "creature",
+                "rarity": "MythicRare",
+                "count": 1
+              }
+            ],
+            "Main": [
+              {
+                "name": "Riot Devils",
+                "set": "ISD",
+                "art": 1,
+                "number": "156",
+                "img": "c:Riot Devils|ISD|1",
+                "type": "Creature - Devil",
+                "cost": "{2}{R}",
+                "pt": "2/3",
+                "mv": 3,
+                "colors": "R",
+                "identity": "R",
+                "group": "creature",
+                "rarity": "Common",
+                "count": 1
+              }
+            ],
+            "Sideboard": []
+          },
+          "problem": "should have at least 40 cards"
+        }
+      ]
+    },
+    "client.conquestAether": {
+      "description": "Looks into the Aether: the cards of the plane that aren't unlocked yet, without basic lands.",
+      "x-role": "admin",
+      "x-answer": "conquestAether",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestAether" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "filters": { "$ref": "#/$defs/conquestFilters", "description": "Which cards to look among." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "conquestAether", "ref": 18, "filters": { "colors": "BR", "type": "CREATURE", "rarity": "COMMON", "cmc": "CMC_LOW_MID" } }]
+    },
+    "client.conquestPull": {
+      "description": "Pulls a card from the Aether, for the shards in `cost`. `conquestAether` comes with the card in `pulled`, then `conquest` follows.\n\nThe card is of the chosen rarity or, with some luck, a higher one. Gets the error `conquestFailed` when no card of the chosen rarity fits, or without enough shards.",
+      "x-role": "admin",
+      "x-answer": "conquestAether",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestPull" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "filters": { "$ref": "#/$defs/conquestFilters", "description": "Which cards to pull from." }
+      },
+      "required": ["type"],
+      "examples": [{ "type": "conquestPull", "ref": 19, "filters": { "colors": "BR", "type": "CREATURE", "rarity": "COMMON", "cmc": "CMC_LOW_MID" } }]
+    },
+    "server.conquestAether": {
+      "description": "What the Aether has for some filters.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestAether" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "filters": {
+          "description": "The filters that were used, with those you left out filled in.",
+          "type": "object",
+          "properties": {
+            "colors": { "type": "string", "description": "Letters of `WUBRG`." },
+            "type": { "type": "string", "enum": ["CREATURE", "NONCREATURE_PERMANENT", "INSTANT_SORCERY"], "description": "The kind of card." },
+            "rarity": { "type": "string", "enum": ["COMMON", "UNCOMMON", "RARE", "MYTHIC"], "description": "The rarity." },
+            "cmc": { "type": "string", "enum": ["CMC_LOW", "CMC_LOW_MID", "CMC_MID_HIGH", "CMC_HIGH"], "description": "The mana value." }
+          },
+          "required": ["colors", "type", "rarity", "cmc"]
+        },
+        "options": {
+          "description": "What each filter can be. `colors` takes any letters of `WUBRG`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": { "type": "string", "description": "The value for the filter." },
+                  "label": { "type": "string", "description": "Forge's words for it, to show." }
+                },
+                "required": ["code", "label"]
+              },
+              "description": "The kinds of card."
+            },
+            "rarity": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": { "type": "string", "description": "The value for the filter." },
+                  "label": { "type": "string", "description": "Forge's words for it, to show." }
+                },
+                "required": ["code", "label"]
+              },
+              "description": "The rarities. Each label has the chances of a pull."
+            },
+            "cmc": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "code": { "type": "string", "description": "The value for the filter." },
+                  "label": { "type": "string", "description": "Forge's words for it, to show." }
+                },
+                "required": ["code", "label"]
+              },
+              "description": "The mana values."
+            }
+          },
+          "required": ["type", "rarity", "cmc"]
+        },
+        "cost": { "type": "integer", "description": "The shards a pull costs. 0 when no card fits." },
+        "strict": { "type": "integer", "description": "How many cards fit and have the chosen rarity." },
+        "filtered": { "type": "integer", "description": "How many cards fit, of that rarity or higher." },
+        "pool": { "type": "integer", "description": "How many cards the Aether has in all." },
+        "shards": { "type": "integer", "description": "How many Aether shards the player has." },
+        "pulled": { "$ref": "#/$defs/conquestCard", "description": "After `conquestPull`: the card." },
+        "spent": { "type": "integer", "description": "After `conquestPull`: the shards it cost." }
+      },
+      "required": ["type", "filters", "options", "cost", "strict", "filtered", "pool", "shards"],
+      "examples": [
+        {
+          "type": "conquestAether",
+          "ref": 19,
+          "filters": { "colors": "BR", "type": "CREATURE", "rarity": "COMMON", "cmc": "CMC_LOW_MID" },
+          "options": {
+            "type": [{ "code": "CREATURE", "label": "Creature" }],
+            "rarity": [{ "code": "MYTHIC", "label": "Mythic Rare (100%)" }],
+            "cmc": [{ "code": "CMC_LOW_MID", "label": "Mana Value 2-5" }]
+          },
+          "cost": 200,
+          "strict": 81,
+          "filtered": 202,
+          "pool": 1376,
+          "shards": 3100,
+          "pulled": {
+            "name": "Riot Devils",
+            "set": "ISD",
+            "art": 1,
+            "number": "156",
+            "img": "c:Riot Devils|ISD|1",
+            "type": "Creature - Devil",
+            "cost": "{2}{R}",
+            "pt": "2/3",
+            "mv": 3,
+            "colors": "R",
+            "identity": "R",
+            "group": "creature",
+            "rarity": "Common"
+          },
+          "spent": 200
+        }
+      ]
+    },
+    "client.conquestCollection": {
+      "description": "Asks for the unlocked cards.",
+      "x-role": "admin",
+      "x-answer": "conquestCollection",
+      "type": "object",
+      "properties": { "type": { "const": "conquestCollection" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "conquestCollection", "ref": 20 }]
+    },
+    "client.conquestExile": {
+      "description": "Exiles cards for shards. Exiled cards can't be used until they are retrieved. Forge asks to confirm first. `conquestCollection` answers it, then `conquest` follows, also when the player says no. Forge doesn't exile the current planeswalker, a commander with a deck, or a card in a commander's deck: it says so in an `ask`, and nothing changes. Gets the error `conquestFailed` for a card that isn't unlocked or is already in exile, or during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquestCollection",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestExile" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "cards": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/$defs/conquestCardChoice" }, "description": "The cards to exile." }
+      },
+      "required": ["type", "cards"],
+      "examples": [{ "type": "conquestExile", "ref": 21, "cards": [{ "name": "Riot Devils", "set": "ISD", "art": 1 }] }]
+    },
+    "client.conquestRetrieve": {
+      "description": "Takes cards back from exile, for shards. Forge asks to confirm first, or says in an `ask` that there aren't enough shards. `conquestCollection` answers it, then `conquest` follows, also when the player says no. Gets the error `conquestFailed` for a card that isn't in exile, or during a battle.",
+      "x-role": "admin",
+      "x-answer": "conquestCollection",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestRetrieve" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "cards": { "type": "array", "maxItems": 5000, "items": { "$ref": "#/$defs/conquestCardChoice" }, "description": "The cards to retrieve." }
+      },
+      "required": ["type", "cards"],
+      "examples": [{ "type": "conquestRetrieve", "ref": 22, "cards": [{ "name": "Riot Devils", "set": "ISD", "art": 1 }] }]
+    },
+    "server.conquestCollection": {
+      "description": "The unlocked cards, those in exile included.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "conquestCollection" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/conquestOwnedCard" }, "description": "The cards, by name." },
+        "shards": { "type": "integer", "description": "How many Aether shards the player has." },
+        "info": { "type": "string", "description": "What exiling gives and retrieving costs, in a sentence to show." }
+      },
+      "required": ["type", "cards", "shards", "info"],
+      "examples": [
+        {
+          "type": "conquestCollection",
+          "ref": 20,
+          "cards": [
+            {
+              "name": "Olivia Voldaren",
+              "set": "ISD",
+              "art": 1,
+              "number": "215",
+              "img": "c:Olivia Voldaren|ISD|1",
+              "type": "Legendary Creature - Vampire",
+              "cost": "{2}{B}{R}",
+              "text": "Flying\n{1}{R}: Olivia Voldaren deals 1 damage to another target creature. That creature becomes a Vampire in addition to its other types. Put a +1/+1 counter on Olivia Voldaren.\n{3}{B}{B}: Gain control of target Vampire for as long as you control Olivia Voldaren.",
+              "pt": "3/3",
+              "mv": 4,
+              "colors": "BR",
+              "identity": "BR",
+              "group": "creature",
+              "rarity": "MythicRare",
+              "value": 1875
+            },
+            {
+              "name": "Riot Devils",
+              "set": "ISD",
+              "art": 1,
+              "number": "156",
+              "img": "c:Riot Devils|ISD|1",
+              "type": "Creature - Devil",
+              "cost": "{2}{R}",
+              "retrieveCost": 150,
+              "pt": "2/3",
+              "mv": 3,
+              "colors": "R",
+              "identity": "R",
+              "group": "creature",
+              "rarity": "Common",
+              "exiled": true
+            }
+          ],
+          "shards": 3175,
+          "info": "Exile unneeded cards at 75% value.\nRetrieve exiled cards for 150% value."
+        }
+      ]
+    }
+  }
+}
