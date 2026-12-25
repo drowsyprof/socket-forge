@@ -1,0 +1,33 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      description: The messages your program sent and what came back, or the cards and the game involved.
+  - type: input
+    id: version
+    attributes:
+      label: Socket Forge's commit, Java version and system
+      placeholder: abc1234, Java 17, Windows 11
+    validations:
+      required: true
+  - type: dropdown
+    id: forge
+    attributes:
+      label: Does it also happen in Forge's own app?
+      description: If it does, it is best reported to Forge.
+      options: ["I haven't checked", "No", "Yes"]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The server's output. Remove anything private first, such as a password or the admin key.
