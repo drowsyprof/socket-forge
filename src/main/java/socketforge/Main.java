@@ -17,6 +17,7 @@ import socketforge.config.AdminKey;
 import socketforge.config.Config;
 import socketforge.config.DataFolder;
 import socketforge.config.Settings;
+import socketforge.decks.CardList;
 import socketforge.decks.DeckCatalog;
 import socketforge.decks.DeckEditing;
 import socketforge.decks.DeckMessages;
@@ -155,8 +156,8 @@ public final class Main {
     private final ImageDownloads imageDownloads;
     private volatile CardImages cardImages;
     private volatile Portraits portraits;
-    /** The deck editor and the player's Adventure saves, once Forge has loaded. */
-    private DeckEditing deckEditing;
+    private final CardList cardList = new CardList();
+    /** The player's Adventure saves, once Forge has loaded. */
     private Campaign campaign;
     private HeadlessGui gui;
     /** Starts Adventure when the admin asks, or null when this server can't. */
@@ -193,8 +194,8 @@ public final class Main {
         http = new HttpServer(settings, files, new Sockets());
         MediaRoutes.add(this::routeWithForge, this::portraits, () -> cardImages);
         if (!embedded) {
-            // The card list for the client's search (DeckEditing.serveCardList).
-            routeWithForge("/cards.json", (ctx, req) -> deckEditing.serveCardList(ctx, req));
+            // The card list for the client's search (CardList).
+            routeWithForge("/cards.json", (ctx, req) -> cardList.serve(ctx, req));
             routeWithForge("/campaign/portrait", this::campaignPortrait);
         }
         register(embedded);
@@ -343,8 +344,7 @@ public final class Main {
         // The player's Adventure saves: their decks to play and edit, their characters' portraits.
         campaign = Campaign.forge();
         catalog.addCampaign(campaign);
-        deckEditing = new DeckEditing(catalog, decks, campaign);
-        deckMessages.edits(deckEditing);
+        deckMessages.edits(new DeckEditing(catalog, decks, campaign));
         cardImages = new CardImages(gui, content::image);
     }
 

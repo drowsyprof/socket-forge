@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import forge.item.PaperCard;
 import forge.item.PaperToken;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -73,7 +73,7 @@ public final class TokenImages {
             o.addProperty("script", script);
             o.addProperty("name", name(script));
             o.addProperty("type", r.getType().toString());
-            o.addProperty("colors", DeckEditing.letters(r.getColor()));
+            o.addProperty("colors", DeckJson.letters(r.getColor()));
             if (r.getType().isCreature() && r.getPower() != null) o.addProperty("pt", r.getPower() + "/" + r.getToughness());
             String text = r.getOracleText();
             if (text != null && !text.isBlank()) o.addProperty("text", text.replace("\\n", "\n"));

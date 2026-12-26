@@ -6,7 +6,7 @@ import forge.StaticData;
 import forge.card.CardEdition;
 import forge.item.PaperCard;
 import forge.item.generation.BoosterGenerator;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.media.PackImages;
 
 import java.util.ArrayList;
@@ -89,11 +89,11 @@ public final class Boosters {
         return out;
     }
 
-    /** Cards for the client (DeckEditing.card), each with its index in the pack (`i`). */
+    /** Cards for the client (DeckJson.card), each with its index in the pack (`i`). */
     static JsonArray cardsJson(List<PaperCard> cards) {
         JsonArray a = new JsonArray();
         for (int i = 0; i < cards.size(); i++) {
-            JsonObject c = DeckEditing.card(cards.get(i), null);
+            JsonObject c = DeckJson.card(cards.get(i), null);
             c.addProperty("i", i);
             a.add(c);
         }

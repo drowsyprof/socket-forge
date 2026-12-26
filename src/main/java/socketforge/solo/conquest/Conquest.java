@@ -41,7 +41,7 @@ import forge.util.Aggregates;
 import forge.util.FileUtil;
 import forge.util.Localizer;
 import forge.util.MyRandom;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.decks.LimitedPool;
 import socketforge.forge.HeadlessGui;
 import socketforge.protocol.Json;
@@ -956,7 +956,7 @@ final class Conquest {
         cc.addProperty("count", 1);
         cmd.add(cc);
         sections.add("Commander", cmd);
-        sections.add("Main", DeckEditing.sectionsJson(d).get("Main"));
+        sections.add("Main", DeckJson.sectionsJson(d).get("Main"));
         JsonArray side = new JsonArray();
         Map<String, PaperCard> printing = printings();
         for (var e : rest.entrySet()) {
@@ -1066,10 +1066,10 @@ final class Conquest {
 
     // ---------- Helpers ----------
 
-    /** A card for the client (DeckEditing.card) with its rarity, Forge's CardRarity name. */
+    /** A card for the client (DeckJson.card) with its rarity, Forge's CardRarity name. */
     static JsonObject card(PaperCard c) {
         if (c == null) return null;
-        JsonObject o = DeckEditing.card(c, null);
+        JsonObject o = DeckJson.card(c, null);
         o.addProperty("rarity", c.getRarity().name());
         return o;
     }

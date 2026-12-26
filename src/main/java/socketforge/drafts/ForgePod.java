@@ -8,7 +8,7 @@ import forge.gamemodes.limited.DraftPack;
 import forge.gamemodes.limited.LimitedPlayer;
 import forge.gamemodes.limited.LimitedPlayerAI;
 import forge.item.PaperCard;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -123,7 +123,7 @@ final class ForgePod implements DraftTable.Pod {
         if (head == null) return a;
         int i = 0;
         for (PaperCard c : head) {
-            JsonObject o = DeckEditing.card(c, null);
+            JsonObject o = DeckJson.card(c, null);
             o.addProperty("i", i++);
             // The card's Oracle text and power/toughness, for a drafter who reads cards rather than
             // looking at their images (a program's seat).
@@ -136,7 +136,7 @@ final class ForgePod implements DraftTable.Pod {
         return a;
     }
 
-    @Override public JsonObject picked(int seat) { return DeckEditing.sectionsJson(players().get(seat).getDeck()); }
+    @Override public JsonObject picked(int seat) { return DeckJson.sectionsJson(players().get(seat).getDeck()); }
 
     @Override public void finish() { draft.postDraftActions(); }
 }

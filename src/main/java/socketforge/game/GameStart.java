@@ -6,7 +6,7 @@ import forge.card.CardDb;
 import forge.deck.Deck;
 import forge.item.PaperCard;
 import socketforge.decks.DeckCatalog;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.decks.DeckSections;
 import socketforge.media.Portraits;
 
@@ -50,7 +50,7 @@ public record GameStart(SeatPlan seats, MatchSetup how, List<Deck> decks) {
 
     /** A deck's cards as a client would send them, with the tags it has or the list it was made of gives. */
     public static JsonObject withTags(Deck d, JsonObject from) {
-        JsonObject o = DeckEditing.decklist(d);
+        JsonObject o = DeckJson.decklist(d);
         o.add("tags", from != null && from.has("tags") ? from.get("tags") : DeckCatalog.tagsJson(d));
         return o;
     }
@@ -68,7 +68,7 @@ public record GameStart(SeatPlan seats, MatchSetup how, List<Deck> decks) {
     }
 
     private static Deck deck(JsonObject list, Function<String, PaperCard> own) {
-        Deck d = DeckEditing.build(new Deck(list.has("name") ? list.get("name").getAsString() : "Deck"), DeckSections.parse(list), own);
+        Deck d = DeckJson.build(new Deck(list.has("name") ? list.get("name").getAsString() : "Deck"), DeckSections.parse(list), own);
         DeckCatalog.setTags(d, list);
         return d;
     }

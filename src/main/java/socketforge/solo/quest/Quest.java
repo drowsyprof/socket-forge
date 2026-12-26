@@ -57,7 +57,7 @@ import forge.model.FModel;
 import forge.player.GamePlayerUtil;
 import forge.util.ItemPool;
 import org.apache.commons.lang3.tuple.Pair;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.decks.LimitedPool;
 import socketforge.forge.Stubs;
 import socketforge.game.MatchTuning;
@@ -478,16 +478,16 @@ final class Quest {
         if (name != null && d == null) throw new Refused("questFailed", "You have no quest deck named " + name + ".");
         if (d != null) {
             m.addProperty("name", d.getName());
-            m.add("sections", DeckEditing.sectionsJson(d));
+            m.add("sections", DeckJson.sectionsJson(d));
             String p = problem(d);
             if (p != null) m.addProperty("problem", p);
         } else {
-            m.add("sections", DeckEditing.sectionsJson(new Deck("new")));
+            m.add("sections", DeckJson.sectionsJson(new Deck("new")));
         }
         m.addProperty("commander", q.getDeckConstructionRules() == DeckConstructionRules.Commander);
         JsonArray pool = new JsonArray();
         for (var e : q.getCards().getCardpool()) {
-            JsonObject c = DeckEditing.card(e.getKey(), null);
+            JsonObject c = DeckJson.card(e.getKey(), null);
             c.addProperty("count", e.getValue());
             pool.add(c);
         }
@@ -589,7 +589,7 @@ final class Quest {
     }
 
     private static JsonObject item(InventoryItem i, int count, int price) {
-        JsonObject o = i instanceof PaperCard c ? DeckEditing.card(c, null) : new JsonObject();
+        JsonObject o = i instanceof PaperCard c ? DeckJson.card(c, null) : new JsonObject();
         o.addProperty("key", key(i));
         o.addProperty("kind", kind(i));
         o.addProperty("name", i.getName());
@@ -849,7 +849,7 @@ final class Quest {
         if (list != null) for (PaperCard c : list) if (c != null) pool.add(c);
         JsonArray a = new JsonArray();
         for (var e : pool) {
-            JsonObject c = DeckEditing.card(e.getKey(), null);
+            JsonObject c = DeckJson.card(e.getKey(), null);
             c.addProperty("count", e.getValue());
             a.add(c);
         }

@@ -12,7 +12,7 @@ import forge.gamemodes.limited.IBoosterDraft;
 import forge.gamemodes.limited.LimitedPlayer;
 import forge.gamemodes.limited.LimitedPlayerAI;
 import forge.item.PaperCard;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.decks.DeckSections;
 import socketforge.decks.IllegalDeck;
 import socketforge.decks.LimitedPool;
@@ -137,7 +137,7 @@ public final class ForgeDraft implements Draft {
             return d;
         }
 
-        @Override public JsonObject decklist() { return DeckEditing.decklist(deck); }
+        @Override public JsonObject decklist() { return DeckJson.decklist(deck); }
 
         @Override public JsonObject look() {
             JsonObject o = new JsonObject();
@@ -149,7 +149,7 @@ public final class ForgeDraft implements Draft {
         @Override public JsonObject details() {
             JsonObject o = new JsonObject();
             o.addProperty("name", deck.getName());
-            o.add("sections", DeckEditing.sectionsJson(deck));
+            o.add("sections", DeckJson.sectionsJson(deck));
             o.addProperty("mainMin", format().getMainRange().getMinimum());
             if (commander) o.add("commanders", commanders());
             String problem = format().getDeckConformanceProblem(deck);
@@ -160,7 +160,7 @@ public final class ForgeDraft implements Draft {
         private JsonArray commanders() { return Limited.commandersJson(pool()); }
 
         @Override public DraftedDeck with(JsonObject decklist) {
-            Deck d = DeckEditing.build(new Deck(deck.getName()), DeckSections.parse(decklist));
+            Deck d = DeckJson.build(new Deck(deck.getName()), DeckSections.parse(decklist));
             Map<String, Integer> may = counts(picks);
             if (commander) may = LimitedPool.withFree(may, Limited.freeCommanders(pool()).stream().map(PaperCard::getName).toList());
             String problem = LimitedPool.problem(may, played(d), "what you drafted");

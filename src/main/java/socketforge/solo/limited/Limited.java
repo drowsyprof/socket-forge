@@ -17,7 +17,7 @@ import forge.gamemodes.limited.WinstonDraft;
 import forge.item.PaperCard;
 import forge.model.FModel;
 import forge.util.storage.IStorage;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.decks.LimitedPool;
 import socketforge.drafts.DraftPass;
 
@@ -161,7 +161,7 @@ public final class Limited {
         m.addProperty("type", "limitedEvent");
         m.addProperty("kind", kind);
         m.addProperty("name", g.getName());
-        m.add("sections", DeckEditing.sectionsJson(g.getHumanDeck()));
+        m.add("sections", DeckJson.sectionsJson(g.getHumanDeck()));
         // The main deck's size under the event's rules (Forge's DeckFormat: 40 for Draft and Sealed, 59 and a commander for a Commander draft).
         var range = gameType(kind, g.getHumanDeck()).getDeckFormat().getMainRange();
         if (commanderDraft(g.getHumanDeck())) {
@@ -309,7 +309,7 @@ public final class Limited {
         boolean implied = forge.deck.DeckFormat.hasImpliedPartnership(pool);
         JsonArray a = new JsonArray();
         for (PaperCard c : list) {
-            JsonObject o = DeckEditing.card(c, null);
+            JsonObject o = DeckJson.card(c, null);
             if (free.contains(c)) o.addProperty("free", true);
             JsonArray with = new JsonArray();
             for (PaperCard p : list) if (p != c && c.getRules().canBePartnerCommanders(p.getRules(), implied)) with.add(p.getName());
@@ -637,7 +637,7 @@ public final class Limited {
             m.addProperty("key", "draft");
             m.addProperty("draft", draft);
             if (product != null) m.addProperty("product", product);
-            m.add("picked", DeckEditing.sectionsJson(picked));
+            m.add("picked", DeckJson.sectionsJson(picked));
             return m;
         }
 
@@ -661,7 +661,7 @@ public final class Limited {
         private static JsonArray list(List<PaperCard> cards) {
             JsonArray a = new JsonArray();
             for (int i = 0; i < cards.size(); i++) {
-                JsonObject c = DeckEditing.card(cards.get(i), null);
+                JsonObject c = DeckJson.card(cards.get(i), null);
                 c.addProperty("i", i);
                 a.add(c);
             }

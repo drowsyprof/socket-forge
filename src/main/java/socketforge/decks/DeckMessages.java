@@ -129,7 +129,7 @@ public final class DeckMessages {
         String name = Json.text(m, "name");
         name = name == null || name.isBlank() ? "A deck" : name.trim();
         if (name.length() > 100) name = name.substring(0, 100);
-        Deck d = DeckEditing.build(new Deck(name), DeckSections.parse(m));
+        Deck d = DeckJson.build(new Deck(name), DeckSections.parse(m));
         DeckCatalog.setKeyCards(d, m);
         String kind = DeckCatalog.formatOf(d);
         boolean anyDeck = m.has("anyDeck") && m.get("anyDeck").isJsonPrimitive() && m.get("anyDeck").getAsBoolean();
