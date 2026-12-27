@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import forge.util.FSerializableFunction;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.play.Answers;
 import socketforge.players.Session;
 
@@ -161,7 +161,7 @@ public final class SetupAsker implements HeadlessGui.Chooser {
             // A card (a draft's peeked pack, a pick to guess): its image, as the client shows ask cards.
             if (items.get(i) instanceof forge.item.PaperCard pc) {
                 o.addProperty("ref", "card:" + (-1 - i));
-                o.add("card", DeckEditing.card(pc, null));
+                o.add("card", DeckJson.card(pc, null));
             }
             opts.add(o);
         }

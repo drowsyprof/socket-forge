@@ -89,7 +89,7 @@ final class DraftActivity extends Activity {
             for (int i = 0; i < seats.size(); i++) {
                 Seat s = seats.get(i);
                 if (s.member != null) s.member.draft(decks.get(i));
-                else { s.drafted = true; s.deck = decks.get(i).decklist(); s.deckLook = decks.get(i).look(); }
+                else { s.drafted = decks.get(i); s.deck = decks.get(i).decklist(); s.deckLook = decks.get(i).look(); }
             }
             lobby.drafted = true;
             lobby.setup.addProperty("kind", "game");

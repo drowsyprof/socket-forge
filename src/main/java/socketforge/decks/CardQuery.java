@@ -3,7 +3,7 @@ package socketforge.decks;
 import java.util.Set;
 
 /**
- * What the card list (DeckEditing.cardList) says of each card for the client's search
+ * What the card list (CardList) says of each card for the client's search
  *, and the parts of working it out that need no Forge objects.
  */
 final class CardQuery {

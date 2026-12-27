@@ -34,6 +34,7 @@ public final class LobbyMessages {
         messages.on("changeSeat", Role.LEADER, r -> deck(r, () -> lobbies.changeSeat(r.from.player, r.message)));
         messages.on("removePlayer", Role.LEADER, r -> run(r, "failed", () -> lobbies.removePlayer(r.from.player, r.message.get("player").getAsString())));
         messages.on("startGame", Role.LEADER, r -> play(r, () -> lobbies.start(r.from.player)));
+        messages.on("draftedDecks", Role.LEADER, r -> run(r, "failed", () -> r.reply(lobbies.draftedDecks(r.from.player))));
         messages.on("nextGame", Role.LEADER, r -> play(r, () -> lobbies.next(r.from.player)));
         messages.on("endGame", Role.LEADER, r -> run(r, "failed", () -> lobbies.end(r.from.player)));
 

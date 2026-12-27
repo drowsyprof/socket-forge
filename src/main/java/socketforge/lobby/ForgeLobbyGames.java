@@ -8,7 +8,6 @@ import forge.game.GameOutcome;
 import forge.gamemodes.match.HostedMatch;
 import socketforge.adventure.AdventureDuels;
 import socketforge.decks.DeckCatalog;
-import socketforge.decks.DeckEditing;
 import socketforge.decks.IllegalDeck;
 import socketforge.drafts.Draft;
 import socketforge.drafts.ForgeDraft;

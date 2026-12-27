@@ -65,14 +65,23 @@ final class Lobby {
         String name, aiProfile;
         JsonElement deck;
         JsonObject deckLook;
-        /** Whether that deck was drafted here. */
-        boolean drafted;
+        /** What was drafted here for this seat, when no player has it, or null. */
+        DraftedDeck drafted;
         /** During a match, its number there, or null. */
         Integer gameSeat;
         /** Whether Forge's AI plays this player's seat for the rest of the game. */
         boolean handedToAi;
         /** During a draft, how many packs wait here, or null. */
         Integer packs;
+
+        /** Forge's AI plays on with what someone who left drafted, so their deck is still there. */
+        void playDrafted(Member m) {
+            if (m.drafted == null) return;
+            who = For.AI;
+            drafted = m.drafted;
+            deck = m.drafted.decklist();
+            deckLook = m.drafted.look();
+        }
     }
 
     final String id, code;
@@ -157,7 +166,7 @@ final class Lobby {
     void forgetDraft() {
         drafted = false;
         for (Member m : members) if (m.drafted != null) { m.drafted = null; m.deck = null; m.deckLook = null; }
-        for (Seat s : seats) if (s.drafted) { s.drafted = false; s.deck = null; s.deckLook = null; }
+        for (Seat s : seats) if (s.drafted != null) { s.drafted = null; s.deck = null; s.deckLook = null; }
     }
 
     /** What a seat of a mode with fixed seats starts with, or null. */

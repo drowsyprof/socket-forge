@@ -21,7 +21,7 @@ import forge.player.PlayerZoneUpdate;
 import forge.trackable.TrackableCollection;
 import forge.util.FSerializableFunction;
 import forge.util.ITriggerEvent;
-import socketforge.decks.DeckEditing;
+import socketforge.decks.DeckJson;
 import socketforge.game.MatchArt;
 import socketforge.game.MatchScore;
 import socketforge.players.Session;
@@ -1112,7 +1112,7 @@ public final class WebGuiGame extends AbstractGuiGame {
         for (var e : counts.entrySet()) {
             cards.add(e.getKey());
             owned[i] = e.getValue()[0] + e.getValue()[1];
-            JsonObject c = DeckEditing.card(e.getKey(), null);
+            JsonObject c = DeckJson.card(e.getKey(), null);
             c.addProperty("count", owned[i]);
             c.addProperty("main", e.getValue()[0]);
             pool.add(c);

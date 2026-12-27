@@ -81,7 +81,7 @@ public final class DeckFacts {
     static JsonObject cardFacts(PaperCard c) {
         return CARD_FACTS.computeIfAbsent(c.getName(), n -> {
             JsonObject f = CardFacts.of(c);
-            f.addProperty("identity", DeckEditing.letters(c.getRules().getColorIdentity()));
+            f.addProperty("identity", DeckJson.letters(c.getRules().getColorIdentity()));
             return f;
         });
     }

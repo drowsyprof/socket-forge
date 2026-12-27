@@ -88,6 +88,49 @@ class LobbyDraftTest {
         assertEquals(3, server.games.match.getAsJsonArray("seats").size());
     }
 
+    private void draftToTheEnd() {
+        draft();
+        for (int i = 0; i < 40 && server.lobbies.plays(server.players.get("p1")); i++) { server.now += 60_000; server.lobbies.tick(); }
+        ann.got();
+        ben.got();
+    }
+
+    @Test void whoeverHasFinishedTheirDeckStaysReadyWhenTheLeaderChoosesWhatToPlay() {
+        draftToTheEnd();
+        ben.send("{'type':'ready','ready':true}");
+        ann.send("{'type':'changeLobby','setup':{'kind':'tournament','games':3}}");
+        assertTrue(newest(ben, "lobby").getAsJsonArray("players").get(1).getAsJsonObject().get("ready").getAsBoolean());
+        ann.send("{'type':'startGame'}");
+        assertEquals("playing", newest(ben, "lobby").get("state").getAsString());
+
+        ann.send("{'type':'endGame'}").send("{'type':'changeLobby','setup':{'kind':'draft'}}");
+        assertFalse(newest(ben, "lobby").getAsJsonArray("players").get(1).getAsJsonObject().get("ready").getAsBoolean(), "another draft is another question");
+    }
+
+    @Test void theLeaderCanHaveTheDecksOfForgesAis() {
+        draftToTheEnd();
+        JsonObject answer = newest(ann.send("{'type':'draftedDecks'}"), "draftedDecks");
+        assertEquals(1, answer.getAsJsonArray("decks").size(), "not the players'");
+        JsonObject deck = answer.getAsJsonArray("decks").get(0).getAsJsonObject();
+        assertEquals(1, number(deck, "seat"));
+        assertEquals(4, deck.getAsJsonObject("sections").getAsJsonArray("Main").size());
+        assertNotNull(ben.send("{'type':'draftedDecks'}").error(), "only the leader");
+
+        ben.send("{'type':'ready','ready':true}");
+        assertEquals("lobbyPlaying", ann.send("{'type':'startGame'}").send("{'type':'draftedDecks'}").error());
+        ann.send("{'type':'endGame'}").send("{'type':'changeLobby','setup':{'mode':'constructed'}}").got();
+        assertEquals(0, newest(ann.send("{'type':'draftedDecks'}"), "draftedDecks").getAsJsonArray("decks").size());
+    }
+
+    @Test void theDeckOfSomeoneWhoLeavesAfterTheDraftStays() {
+        draftToTheEnd();
+        ben.send("{'type':'leaveLobby'}");
+        JsonObject seat = newest(ann, "lobby").getAsJsonArray("seats").get(2).getAsJsonObject();
+        assertEquals("ai", seat.get("for").getAsString());
+        assertEquals("Ben's draft", seat.getAsJsonObject("deck").get("name").getAsString());
+        assertEquals(2, newest(ann.send("{'type':'draftedDecks'}"), "draftedDecks").getAsJsonArray("decks").size());
+    }
+
     @Test void anotherModeForgetsTheDraft() {
         draft();
         ann.got();

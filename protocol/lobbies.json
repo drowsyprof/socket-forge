@@ -222,7 +222,7 @@
       "examples": [{ "type": "chooseDeck", "ref": 5, "deck": { "name": "Elves", "sections": { "Main": [{ "name": "Llanowar Elves", "count": 4 }, { "name": "Forest", "count": 56 }] } } }, { "type": "chooseDeck", "deck": "precon:Abzan Siege" }]
     },
     "client.ready": {
-      "description": "Says whether you are ready to start. You need a seat, and a deck unless you are about to draft, or the error is `notReady`. Everyone is asked again after a game and when the leader changes what is played. In a tournament it says that you are ready for your next game.",
+      "description": "Says whether you are ready to start. You need a seat, and a deck unless you are about to draft, or the error is `notReady`. Everyone is asked again after a game and when the leader changes what is played. With decks from a draft here, a change of what is played keeps it, so it can say that your deck is finished. In a tournament it says that you are ready for your next game.",
       "x-role": "player", "x-answer": "done",
       "type": "object",
       "properties": { "type": { "const": "ready" }, "ref": { "$ref": "common.json#/$defs/ref" }, "ready": { "type": "boolean", "description": "Whether you are ready." } },

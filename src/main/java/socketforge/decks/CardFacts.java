@@ -8,7 +8,7 @@ import java.util.Locale;
 /**
  * A card's facts in Forge's words, for an app's own deck rules: its types, the keywords and abilities
  * commander rules name, Forge's Commander card legality, and every printing's set, rarity and whether
- * the set is online-only (CardEdition.Type.ONLINE). The card list (DeckEditing.cardList) gives each
+ * the set is online-only (CardEdition.Type.ONLINE). The card list (CardList) gives each
  * card's as `f`, and a deck's facts each of its cards'. What they decide is the app's.
  */
 final class CardFacts {
