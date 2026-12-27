@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Drafts and boosters",
-  "description": "Opening boosters, and drafting together in a lobby. (Drafting alone against Forge's AI is a limited event.)\n\n**A draft in a lobby.**\n\n1. The leader sets `setup.kind` to `draft` and `setup.draft` to one of the `draftChoices`. A seat for Forge's AI drafts too. Nobody needs a deck. Everyone sends `ready`, and the leader sends `startGame`.\n2. Each player gets `draftPack` with the pack in front of them, and answers with `pickCard`. It comes again when another pack arrives. Nobody waits for the whole table, so packs can queue up at a slow drafter: the lobby's seats say how many, as `packs`.\n3. After the last pick Forge builds everyone a deck from what they picked, and each player gets `draftedDeck` with all their cards. The lobby is back in `setup`, with the mode `draft` or `commanderDraft`.\n4. A player who wants another deck sends `chooseDeck` with one made of the cards they drafted and any number of basic lands. What they leave out becomes the sideboard.\n5. The leader starts games as usual. A game has at most six players: close the other seats, or set `kind` to `tournament` so that everyone plays.\n\nWhat was drafted is there until the leader changes the mode or the lobby closes. It isn't saved among the limited events.\n\n**Time.** With two or more players each pick has a time limit (`pickSeconds`), and when it runs out the pack's first card is taken. A player who loses their connection has `graceSeconds` to come back. After that their first cards are taken until they do. When someone leaves the lobby, that goes on for the rest of the draft, and Forge's AI plays their deck.\n\nSets with their own rules for drafting (Conspiracy) aren't offered, and cards that change how a draft works are taken out of every pack.",
+  "description": "Opening boosters, and drafting together in a lobby. (Drafting alone against Forge's AI is a limited event.)\n\n**A draft in a lobby.**\n\n1. The leader sets `setup.kind` to `draft` and `setup.draft` to one of the `draftChoices`. A seat for Forge's AI drafts too. Nobody needs a deck. Everyone sends `ready`, and the leader sends `startGame`.\n2. Each player gets `draftPack` with the pack in front of them, and answers with `pickCard`. It comes again when another pack arrives. Nobody waits for the whole table, so packs can queue up at a slow drafter: the lobby's seats say how many, as `packs`.\n3. After the last pick Forge builds everyone a deck from what they picked, and each player gets `draftedDeck` with all their cards. The lobby is back in `setup`, with the mode `draft` or `commanderDraft`.\n4. A player who wants another deck sends `chooseDeck` with one made of the cards they drafted and any number of basic lands. What they leave out becomes the sideboard.\n5. The leader starts games as usual. A game has at most six players: close the other seats, or set `kind` to `tournament` so that everyone plays. Whoever is ready stays ready, so you can wait until everyone has a deck and then ask what to play.\n\nWhat was drafted is there until the leader changes the mode or the lobby closes. It isn't saved among the limited events. Everyone can save their own deck from `draftedDeck`, and the leader those of Forge's AIs from `draftedDecks`.\n\n**Time.** With two or more players each pick has a time limit (`pickSeconds`), and when it runs out the pack's first card is taken. A player who loses their connection has `graceSeconds` to come back. After that their first cards are taken until they do. When someone leaves the lobby, that goes on for the rest of the draft, and Forge's AI plays their deck. It also gets the seat and the deck of someone who leaves after the draft, before a game.\n\nSets with their own rules for drafting (Conspiracy) aren't offered, and cards that change how a draft works are taken out of every pack.",
   "$defs": {
     "draftBlock": {
       "type": "object",
@@ -238,6 +238,38 @@
       },
       "required": ["type", "round", "pick", "index"],
       "examples": [{ "type": "pickCard", "ref": 8, "round": 1, "pick": 1, "index": 4 }]
+    },
+    "client.draftedDecks": {
+      "description": "Asks for the decks that Forge's AIs drafted, to save them. The error is `lobbyPlaying` during a game.",
+      "x-role": "leader", "x-answer": "draftedDecks",
+      "type": "object",
+      "properties": { "type": { "const": "draftedDecks" }, "ref": { "$ref": "common.json#/$defs/ref" } },
+      "required": ["type"],
+      "examples": [{ "type": "draftedDecks", "ref": 9 }]
+    },
+    "server.draftedDecks": {
+      "description": "The decks that were drafted for the seats without a player. Without a draft there are none.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "draftedDecks" },
+        "ref": { "$ref": "common.json#/$defs/ref" },
+        "lobby": { "$ref": "lobbies.json#/$defs/lobbyId" },
+        "decks": {
+          "type": "array",
+          "description": "One for each seat.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "seat": { "type": "integer", "description": "The seat, from 0." },
+              "name": { "type": "string", "description": "The deck's name." },
+              "sections": { "$ref": "decks.json#/$defs/deckCards", "description": "The deck in `Main` (and `Commander`), and the rest of the picks in `Sideboard`." }
+            },
+            "required": ["seat", "name", "sections"]
+          }
+        }
+      },
+      "required": ["type", "lobby", "decks"],
+      "examples": [{ "type": "draftedDecks", "ref": 9, "lobby": "L1", "decks": [{ "seat": 1, "name": "Forge's draft", "sections": { "Commander": [], "Main": [{"name": "Shock", "set": "M20", "art": 1, "number": "160", "img": "c:Shock|M20|1", "type": "Instant", "cost": "{R}", "text": "Shock deals 2 damage to any target.", "mv": 1, "colors": "R", "identity": "R", "group": "instant", "rarity": "Common", "count": 1}], "Sideboard": [] } }] }]
     },
     "server.draftedDeck": {
       "description": "The cards you drafted and the deck you have from them. It is sent after the draft, when you change the deck with `chooseDeck` and when you reconnect.",

@@ -810,7 +810,7 @@ Chooses the deck you play. The others see its name and colors. When it breaks th
 
 Answered with `done`.
 
-Says whether you are ready to start. You need a seat, and a deck unless you are about to draft, or the error is `notReady`. Everyone is asked again after a game and when the leader changes what is played. In a tournament it says that you are ready for your next game.
+Says whether you are ready to start. You need a seat, and a deck unless you are about to draft, or the error is `notReady`. Everyone is asked again after a game and when the leader changes what is played. With decks from a draft here, a change of what is played keeps it, so it can say that your deck is finished. In a tournament it says that you are ready for your next game.
 
 | Field | Is | |
 | --- | --- | --- |
@@ -2399,11 +2399,11 @@ Opening boosters, and drafting together in a lobby. (Drafting alone against Forg
 2. Each player gets `draftPack` with the pack in front of them, and answers with `pickCard`. It comes again when another pack arrives. Nobody waits for the whole table, so packs can queue up at a slow drafter: the lobby's seats say how many, as `packs`.
 3. After the last pick Forge builds everyone a deck from what they picked, and each player gets `draftedDeck` with all their cards. The lobby is back in `setup`, with the mode `draft` or `commanderDraft`.
 4. A player who wants another deck sends `chooseDeck` with one made of the cards they drafted and any number of basic lands. What they leave out becomes the sideboard.
-5. The leader starts games as usual. A game has at most six players: close the other seats, or set `kind` to `tournament` so that everyone plays.
+5. The leader starts games as usual. A game has at most six players: close the other seats, or set `kind` to `tournament` so that everyone plays. Whoever is ready stays ready, so you can wait until everyone has a deck and then ask what to play.
 
-What was drafted is there until the leader changes the mode or the lobby closes. It isn't saved among the limited events.
+What was drafted is there until the leader changes the mode or the lobby closes. It isn't saved among the limited events. Everyone can save their own deck from `draftedDeck`, and the leader those of Forge's AIs from `draftedDecks`.
 
-**Time.** With two or more players each pick has a time limit (`pickSeconds`), and when it runs out the pack's first card is taken. A player who loses their connection has `graceSeconds` to come back. After that their first cards are taken until they do. When someone leaves the lobby, that goes on for the rest of the draft, and Forge's AI plays their deck.
+**Time.** With two or more players each pick has a time limit (`pickSeconds`), and when it runs out the pack's first card is taken. A player who loses their connection has `graceSeconds` to come back. After that their first cards are taken until they do. When someone leaves the lobby, that goes on for the rest of the draft, and Forge's AI plays their deck. It also gets the seat and the deck of someone who leaves after the draft, before a game.
 
 Sets with their own rules for drafting (Conspiracy) aren't offered, and cards that change how a draft works are taken out of every pack.
 
@@ -2563,6 +2563,32 @@ Picks a card from the pack in `draftPack`. The error is `latePick` when that pic
 
 ```json
 { "type": "pickCard", "ref": 8, "round": 1, "pick": 1, "index": 4 }
+```
+
+### → draftedDecks
+
+For the lobby's leader. Answered with `draftedDecks`.
+
+Asks for the decks that Forge's AIs drafted, to save them. The error is `lobbyPlaying` during a game.
+
+```json
+{ "type": "draftedDecks", "ref": 9 }
+```
+
+### ← draftedDecks
+
+The decks that were drafted for the seats without a player. Without a draft there are none.
+
+| Field | Is | |
+| --- | --- | --- |
+| `lobby` | [lobbyId](#lobbyid) |  |
+| `decks` | list of object | One for each seat. |
+| `decks[].seat` | whole number | The seat, from 0. |
+| `decks[].name` | text | The deck's name. |
+| `decks[].sections` | [deckCards](#deckcards) | The deck in `Main` (and `Commander`), and the rest of the picks in `Sideboard`. |
+
+```json
+{ "type": "draftedDecks", "ref": 9, "lobby": "L1", "decks": [ { "seat": 1, "name": "Forge's draft", "sections": { "Commander": [], "Main": [ { "name": "Shock", "set": "M20", "art": 1, "number": "160", "img": "c:Shock|M20|1", "type": "Instant", "cost": "{R}", "text": "Shock deals 2 damage to any target.", "mv": 1, "colors": "R", "identity": "R", "group": "instant", "rarity": "Common", "count": 1 } ], "Sideboard": [] } } ] }
 ```
 
 ### ← draftedDeck

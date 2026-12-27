@@ -278,6 +278,7 @@ public final class Lobbies {
         if (l.members.isEmpty()) { close(l); return; }
         if (l.leader == m) l.leader = l.members.stream().filter(Member::here).findFirst().orElse(l.members.get(0));
         if (s != null && l.activity != null) l.activity.left(s);
+        else if (s != null) s.playDrafted(m);
         send(l);
     }
 
@@ -404,6 +405,26 @@ public final class Lobbies {
         tell(m.player, o);
     }
 
+    /** The decks that were drafted for Forge's AIs, for whoever wants to keep them. During a game they are secret. */
+    synchronized JsonObject draftedDecks(Player p) {
+        Lobby l = needSetup(p);
+        JsonArray decks = new JsonArray();
+        for (int i = 0; i < l.seats.size(); i++) {
+            Seat s = l.seats.get(i);
+            if (s.drafted == null) continue;
+            JsonObject of = s.drafted.details(), o = new JsonObject();
+            o.addProperty("seat", i);
+            o.add("name", of.get("name"));
+            o.add("sections", of.get("sections"));
+            decks.add(o);
+        }
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "draftedDecks");
+        m.addProperty("lobby", l.id);
+        m.add("decks", decks);
+        return m;
+    }
+
     private boolean mayUseSaved(Player p) { return p.admin || settings.now().shareSavedDecks(); }
 
     public synchronized void ready(Player p, boolean ready) {
@@ -461,7 +482,8 @@ public final class Lobbies {
             if (other || !before.get("kind").equals(after.get("kind"))) LobbyModes.fitSeats(l);
             if (l.drafted && !before.get("mode").equals(l.setup.get("mode"))) l.forgetDraft();
             if (!before.get("kind").equals(l.setup.get("kind"))) l.tournament = null;
-            l.nobodyReady();
+            // With the decks they drafted, being ready says that a deck is finished, whatever is played with it.
+            if (!l.drafted || l.kind().equals("draft")) l.nobodyReady();
         }
         l.name = name;
         l.leader = leader;
@@ -587,7 +609,7 @@ public final class Lobbies {
         if (m.has("team")) s.team = m.get("team").isJsonNull() ? null : m.get("team").getAsInt();
         if (m.has("name")) s.name = name;
         if (m.has("aiProfile")) s.aiProfile = profile;
-        if (m.has("deck")) { s.deck = m.get("deck"); s.deckLook = look; s.drafted = false; }
+        if (m.has("deck")) { s.deck = m.get("deck"); s.deckLook = look; s.drafted = null; }
         lobbyPrograms.askOptions(l);
         send(l);
     }
