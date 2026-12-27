@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * A booster draft of Forge's for several people, set up as Forge's network lobby does it
@@ -86,17 +87,30 @@ public final class ForgeDraft implements Draft {
             LimitedPlayer p = players.get(i);
             CardPool picks = new CardPool();
             for (var section : p.getDeck()) picks.addAll(section.getValue());
-            Deck deck;
-            if (p instanceof LimitedPlayerAI ai) deck = new Deck(ai.buildDeck(landSet), names.get(i));
-            else {
+            String name = names.get(i);
+            Deck deck = builtOrEmpty(name, () -> {
+                if (p instanceof LimitedPlayerAI ai) return new Deck(ai.buildDeck(landSet), name);
                 // A person gets a deck to start from, built as Forge builds one from a pool it didn't draft.
-                deck = new Deck(p.getDeck(), names.get(i));
-                if (draft.isCommanderDraft()) Limited.buildCommanderFromPicks(deck, landSet);
-                else Limited.buildFromPicks(deck, landSet);
-            }
+                Deck d = new Deck(p.getDeck(), name);
+                if (draft.isCommanderDraft()) Limited.buildCommanderFromPicks(d, landSet);
+                else Limited.buildFromPicks(d, landSet);
+                return d;
+            });
             out.add(new Drafted(picks, withTheRest(deck, picks), draft.isCommanderDraft()));
         }
         return out;
+    }
+
+    /**
+     * The deck Forge builds, or an empty one when it can't, as when nothing in the picks fits together
+     * (its builders throw). Its drafter then builds it themself, and nobody else loses their draft.
+     */
+    static Deck builtOrEmpty(String name, Supplier<Deck> build) {
+        try { return build.get(); }
+        catch (RuntimeException e) {
+            System.err.println("Forge couldn't build a deck of what was drafted for " + name + ": " + e);
+            return new Deck(name);
+        }
     }
 
     /** A deck with the picks it doesn't play in its sideboard, and nothing else there. */
